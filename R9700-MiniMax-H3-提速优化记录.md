@@ -1,0 +1,264 @@
+# AMD R9700 · MiniMax H3 出图提速完整实战记录
+
+> 时间：2026-12-02 ～ 2026-12-03（两天）
+> 硬件：AMD Radeon AI PRO R9700（gfx1201 / RDNA4，32GB），宿主机 Ubuntu 26.04.1 + 内核 7.0
+> 软件：ComfyUI 0.34 → 0.45.6，PyTorch 2.12 + ROCm 7.14，flash-attn 2.8.4（CK 后端）
+> 目标：在不破坏生产（125B 大模型 + ComfyUI 单卡互斥）的前提下，压低 MiniMax H3 单镜渲染耗时
+
+---
+
+## 一、最终结果速览
+
+**同一镜（EP01 镜一，480×864，8 秒 192 帧，同 seed、同 3 张参考图）的全程时间账：**
+
+| 阶段 | 单镜耗时 | 相对起点 | 状态 |
+| --- | --- | --- | --- |
+| 起点：ComfyUI 0.34 + flash-attn | 272.91 s | 基准 | — |
+| 升级 ComfyUI 0.45.6 | 261.6 s | −4% | ✅ 有效，保留 |
+| + RDNA4-Accel（TE BF16 + VAE BF16） | 244.0 s | −10.6% | ✅ 有效，保留 |
+| + MIOpen | 207.5 s | −24% | ✅ 有效，保留 |
+| 今天（12-03）修复卡死后复测 | 206.11 s | −24.5% | ✅ 稳定 |
+
+**另有 2 步 / 4 步小样路线（pi-H3 DWD，换模型换节点，不是同一条流水线）：**
+
+| 档位 | 冷启动 | 热态 | 用途 |
+| --- | --- | --- | --- |
+| 8 步正式（原流程） | 206 s | ~186 s | 正式交付，画质完整 |
+| 4 步（pi-H3） | 70.7 s | — | 小样；快速动作仍糊 |
+| 2 步（pi-H3） | 51.9 s | 24.6 s | 只看小样；快速动作糊 |
+
+> 净结论：**8 步正式档一镜省约 67 秒（273→206，−24.5%）**；按一集 20 镜算约省 22 分钟。
+> 2 步快 4～8 倍但快速动作糊，只适合看样，不适合正式交付。
+
+---
+
+## 二、逐项尝试清单：什么有效、什么无效
+
+### ✅ 有效的（已进生产）
+
+| # | 做了什么 | 增加/改了什么 | 收益 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| 1 | ComfyUI 0.34 → 0.45.6 | 换容器内 `/opt/comfyui` 目录 + comfy-kitchen 0.2.41 等包 | −11 s / 镜（−4%） | 同镜同 seed 冷启动对比，内部计时 |
+| 2 | RDNA4-Accel 的 Text Encoder BF16 | 自写隔离节点 `H3BundleAccel`（节点 9001），改 bundle.clip 的 model_options | −11 s / 镜（−4%） | 基线 272.91 → 261.96 s |
+| 3 | MIOpen 打开 | `COMFYUI_ENABLE_MIOPEN=1` 环境变量 + 固化镜像 `v1.4.0-miopen` | **−36.5 s / 镜（−14.8%，最大单项）** | ABAB 两轮重启容器，243.5 → 207.5 s |
+| 4 | flash-attention（本来就有，但发现它是大头） | 无需增加；发现关掉它从 274 s 暴涨到 377 s | 约 100 s / 27% | 有 flash 273.9 s vs 无 flash 377 s |
+| 5 | 修复 GPU 卡死 | 容器加 `--ulimit nofile=65536:65536` | 让 2 步从"必卡死"变可用（46 s） | 四组对照实验坐实根因 |
+| 6 | pi-H3 2/4 步（另起一条小样线） | 下载 2 个 DWD 适配器 + 装 piFlow 节点包 + 新工作流 | 2 步热态 24.6 s（快 8.5×） | EP01 镜一同镜对比 + 抽帧验画质 |
+
+### ❌ 无效的（试过，明确放弃）
+
+| # | 做了什么 | 结果 | 为什么无效 |
+| --- | --- | --- | --- |
+| 1 | 升宿主机驱动到 amdgpu 31.70 | 速度 273.9 → 275 s（中性，差 0.4%） | 驱动不在瓶颈层 |
+| 2 | 换 TheRock gfx120X 专用 torch 2.9.1 | 4096² fp16 129.8/130.7 vs 128.5/130.9 TFLOPS，**完全一样** | 瓶颈在 ROCm 对该模型算子的实现，不在 torch 版本 |
+| 3 | 换 torch 2.15 + ROCm 10.2（含重编 flash-attn） | 207.4 s vs 207.5 s，**零收益（差 0.05%）** | 同上；ROCm 10.2 对 R9700 是维护+框架升级，非专属加速 |
+| 4 | SageAttention v2.2.0（PR#381） | 308.29 s vs flash 275 s，**反而慢 12%** | PR 的 num_stages 硬编码给 RDNA3，套到 RDNA4 无效；ns=2 更慢 321.8 s |
+| 5 | RDNA4-Accel 的 VAE BF16（在 0.34 上） | 直接报错 `Attention 无 rms_rope` | 新版 API，0.34 不支持；升级 0.45.6 后才拿到 |
+| 6 | ROCm 10.2 的 hipBLASLt gfx1201 fp8/int8 优化 | 已在用（10.2 的 so 排在 LD_LIBRARY_PATH 前面） | 别人 7900XTX（gfx1100）拿的是 fp16/bf16 GEMM 优化，我们的 H3 是 bf16，吃到的是另一份 |
+| 7 | 4 步替代 2 步救"快速动作糊" | 4 步 70.7 s，3.2 s 挥手帧同样糊成粉色拖影 | 糊是 480P 低分辨率的运动模糊，不是步数不够 |
+| 8 | ref2va + pi-H3 做 R2V（第一版） | 角色没锁住 | 是我接线错了（用了 ImageToVideo 而非 ReferenceToVideo），不是适配器不兼容；改正后成功 |
+
+---
+
+## 三、每一步的详细过程
+
+### 阶段 0：起点状态（12-02 上午）
+
+- 用户指令"退出 125B，启动 ComfyUI"，按字面执行，未多动。
+- 执行前：125B 在跑（4 进程，显存 31.34G），comfy-wow 容器 Exited(143)，8188 不通。
+- 操作：`kill -TERM` 优雅退出 125B → 8 秒后显存回落到 0.05G → `docker start comfy-wow`。
+- 验证：8188 就绪，队列 0/0，模型无补丁。
+- **铁律记下**：125B 与 ComfyUI 单卡互斥，起 125B 前必须先停 ComfyUI 并确认显存≈0.05G，否则 125B 引擎会因显存不足退出。
+
+### 阶段 1：ROCm 10.2 / PyTorch 2.15 升级可行性（❌ 方向错，但过程有收获）
+
+- 用户看到"别人 7900XTX 升 ROCm 10.2 提升很大"，要求核实。
+- 纠正旧错误结论：ROCm 10.2 的 torch 镜像真实存在，之前失败是 9700 连不上 Docker Hub（无代理），不是没有。
+- 副本容器 `comfy-10test` 装 `torch 2.15.0+rocm10.2.0` 成功，但**任何 GPU 运算报 `hipErrorInvalidKernelFile`**。
+- 装完的坑：镜像 `PYTHONPATH` 让 pip 把包装到 `/opt/h3-deps`，而 python 优先加载 `/opt/paiton/site-packages` 的旧 torch 2.12 —— 必须改 PYTHONPATH 才真正加载新版。
+- 结论：单独换 torch 跑不起来，必须连宿主机驱动栈一起升。生产未动。
+
+### 阶段 2：升宿主机驱动底座（➖ 中性）
+
+- 用户拍板"我知道风险，直接升"。备份在 `/home/si/ROCM_UPGRADE_BACKUP.txt`。
+- 核实：官方兼容表明确 **amdgpu 31.70 同时支持 ROCm 7.14 和 10.2**，升驱动不破坏现有 7.14 容器。
+- 执行：加 repo.radeon.com GPG key + amdgpu.list，`apt install amdgpu-dkms`（1:7.2.3.31700000），DKMS 编译成功，`reboot`。
+- 验证：新驱动 `/lib/modules/.../updates/dkms/amdgpu.ko.zst` 加载，GPU 正常，无 dmesg 错误。
+- **但新 torch 仍跑不了** —— 定位到 wheel 的 gfx1201 kernel code object 问题，不是驱动、不是缺架构。
+- 补测：驱动升级后生产环境（带 flash）速度 275 s vs 旧驱动 273.9 s → **中性，差 0.4%**。
+- 回退方法（若需要）：`sudo apt autoremove amdgpu-dkms && sudo rm /etc/apt/sources.list.d/amdgpu.list && sudo reboot`。
+
+### 阶段 3：TheRock gfx120X 专用 torch（❌ 微收益 3%）
+
+- 找到关键：通用源的 torch 2.15 kernel code object 无效，**必须用 gfx120X 专用源** `https://rocm.nightlies.amd.com/v2/gfx120X-all/`，`pip install --no-deps torch==2.9.1+rocm7.14.0a20260611`。
+- 装上后 `arch_list=['gfx1200','gfx1201']`，GPU 运算通过。
+- 真实渲染 A/B（同镜同参）：
+  - 新版 gfx120X torch2.9.1（无 flash）= 366 s
+  - 生产版 torch2.12（无 flash）= 377 s
+  - 生产版 torch2.12（**有** flash，历史基准）= 273.9 s
+- **结论：torch 换版只值 3%；真正决定快慢的是 flash-attention，贡献约 100 s / 27%。**
+
+### 阶段 4：SageAttention PR#381（❌ 反而慢 12%）
+
+- 来源：`baramofme/comfyui-rocm-triton-flashattn` → SageAttention v2.2.0（thu-ml PR#381）。
+- 作者 benchmark 宣称 MiniMax H3 8 步 303.6 → 192.2 s（−36.7%），环境与本机生产完全一致。
+- 安装：`git clone` 在本机走代理 `127.0.0.1:7890`（9700 直连 GitHub 极慢会卡死），`git checkout d1a57a54 && git apply pull/381.diff && pip install --no-build-isolation .`。
+- 注意：`--use-sage-attention` 与 `--use-flash-attention` 互斥。
+- **本机实测：sage 308.29 s vs flash 275 s → 反而慢 12%，−36.7% 没复现。**
+- 根因：PR#381 把 `num_stages` 硬编码为 1（作者是给 RDNA3/gfx11xx 调的），gfx1201 被硬套；改成 2 → 321.8 s 更慢，ns=1 反而最优，RDNA4 上无解。
+- ⚠️ 踩坑：ComfyUI 缓存，同参数重复提交第二次直接返回旧结果（1.25 s），看起来"变快了"。**必须看日志 `Prompt executed in X seconds` 才是真值。**
+
+### 阶段 5：RDNA4-Accel 的 Text Encoder BF16（✅ 有效，−11 s）
+
+- 来源：`penguinhelmet/ComfyUI-RDNA4-Accel`，新增节点 Text Encoder BF16（视频文本编码 42–48 s → 11–12 s）、Load VAE BF16、两个 Triton 内核、Unpinned Offload、VAE Chunked Conv3D。
+- 装到 0.34 的坑：节点 import 时 `minimax.PH3ImageQwen3VL` 不存在 → 用 `hasattr` 判存在即可。
+- Easy 打包节点问题：本项目工作流用 `MiniMaxH3EasyLoader → MINIMAX_H3_BUNDLE`，clip 藏在 dataclass 里没有独立输出 → **自写隔离节点 `H3BundleAccel`**（`dataclasses.replace` + `clip.patcher.model_options["h3accel_te_bf16"]=True`）。
+- 隔离做法：`/home/si/test_cn` 目录（生产 custom_nodes 软链 + 新节点），单独挂给测试容器，生产不挂，测完删除。
+- **实测：基线 272.91 s → TE BF16 261.96 s（省 11 s / 4%）**。作者宣称的 33 s 没复现（我们 prompt/参考图更小）。
+- Load VAE BF16 在 0.34 上直接报错 `comfy.ldm.minimax.vae.Attention 无 rms_rope`，只有升级 0.45.6 后才拿到。
+
+### 阶段 6：ComfyUI 0.34 → 0.45.6（✅ 有效，−11 s）
+
+- 用户拍板升级。前置备份 `docker commit comfy-wow comfy-wow-bak:034`（24.2 GB）。
+- 关键结构事实：9700 上 ComfyUI **不是 git 仓库**，是烤进镜像的纯目录（719 MB），`/opt/comfyui` 也不是 bind mount → 升级 = 换容器内目录 + 换包。
+- 步骤：`mv /opt/comfyui /opt/comfyui.bak034` → `docker cp` 新版（注意目录会嵌套，要手动 mv）→ 升级 comfy-kitchen 0.2.41 + frontend 1.58.5 等。
+- 遮蔽坑：`PYTHONPATH=/opt/h3-deps...` 排在 venv 前，`pip install --target=/opt/h3-deps --upgrade` 且先 rm 旧包目录，否则残留旧 .py。
+- 验证全通过：0.45.6 零 IMPORT FAILED；**14 个关键节点输入签名与 0.34 完全一致** → app 的静态工作流 JSON 无需改；渲染 192 帧正常，像素级差异 7~22 属 GPU 浮点非确定性正常范围。
+- 性能：0.34 冷启动 272.91 → 0.45.6 冷启动 261.6 s（−4%）；0.45.6 + Accel 248.2 s（−9%）；0.45.6 热渲染 196.09 s（−28%）。
+- ⚠️ 事故：测试容器 comfy-045 忘停 → 与生产同时加载 H3 模型 → 生产 OOM。**铁律：测新版必须先停生产，测完立刻删测试容器。**
+
+### 阶段 7：把 RDNA4-Accel 接进 app 工作流（✅ 有效，到 244 s）
+
+- 用户指令"加"。改 `workflows/MiniMax_H3_Easy_r2v_amd9700.json`：新增节点 9001 `H3BundleAccel`，node2.h3_bundle 由 `["1",0]` 改为 `["9001",0]`。
+- app 侧无需改代码：`pruneWorkflow` 从 spec.outputs 做可达性分析，新节点在链路上不会被剪掉（实测 18 节点含 9001）。
+- **端到端实测（app 真实 buildWorkflow → 提交 8188）：244.0 s（内部 242.43 s）**，`applied={'te_bf16': True, 'vae_bf16': int8_convrot}` ✅。
+- 累计：272.9 → 261.6 → 244.0 s = −10.6%。
+- 注意：本机 5070Ti（N 卡）共用的 `MiniMax_H3_Easy_r2v.json` **保持原样**（本机没装 RDNA4 节点，改了会报 node not found）。
+
+### 阶段 8：PROD2 工作流也接入（✅ 有效，但属另一条基线）
+
+- 用户选"方案 1"：给 PROD2 单独做 9700 专用工作流，不再共用本机文件。
+- 新建 `workflows/MiniMax_H3_Easy_r2v_amd9700_novoice.json`：删 node18 SageAttention（AMD 上必报错）、node37 重指向 node2、加 node9001。
+- 改 `workflow-specs.js` 加 spec、`config.json` machines[1] 指向新 workflow。
+- 端到端实测 301.1 s（内部 299.35 s）—— 这是 PROD2 这条 fp8/20 步路径自身基线，不是加速后变慢。
+
+### 阶段 9：MIOpen 开关实测（✅ 最大单项，−36.5 s）
+
+- 线索：`comfy/model_management.py:481-490`，RDNA3 及更新架构（含 gfx1201）默认设 `torch.backends.cudnn.enabled=False`（历史 workaround），除非 `COMFYUI_ENABLE_MIOPEN=1`。
+- 严格 A/B（同一 bench_run.py、同一含 9001 工作流、同 seed、冷启动，ABAB 两轮重启容器）：
+  - MIOpen **关**：243.5 s
+  - MIOpen **开**：**207.5 s → 快 14.8%（36 秒）**
+  - 开 + 换 seed 热态：186.4 s
+- 画质验证：192 帧、像素标准差 65-66、无花屏/NaN ✅。
+- 已保留：镜像固化 `paiton-minimax-h3:local-v1.4.0-miopen`，退回快照 `comfy-wow-bak-miopentest:20261202`。
+- ⚠️ 官方资料冲突：ComfyUI issue #15674 有 RX9070XT 用户开 MIOPEN 后 SD1.5 出图从 0.9 s 变 85 s（慢 100×）。**判定：那些惨案是 SD/FLUX 图像模型，我们是 MiniMax H3 视频、VAE 卷积密集，以实测为准。若以后这台机器跑 SD/FLUX 异常慢，第一时间怀疑 MIOPEN 开关。**
+
+### 阶段 10：ROCm 10.2 官网深挖（❌ 结论：加速已吃到）
+
+- 用户质疑"没细看 AMD 官网"，逐段读了 ROCm 10.2 release notes（6 万字）。
+- hipBLASLt 1.5.0：gfx1100 的 fp16/bf16 NN GEMM 优化 = 7900XTX 提升的原因；gfx1201 的 fp8/int8 TN GEMM 优化 = 我们这张卡的份。
+- **实测 `probe_lib.py`：hipBLASLt 1.5（10.2 版）已在用** ✅（`/opt/rocm/core-10.2/lib/hipblaslt/library/gfx1201/Kernels.so-000-gfx1201.hsaco` 被加载）。
+- MIOpen 仍是 7.14 版；改 `ROCM_PATH` 无效，torch 2.12 编译期绑定决定，要吃 3.6.2 须整体换 torch（见阶段 11）。
+- 21:16 补查官网原文：10.2 优化清单里**根本没有 gfx1201 的 bf16 加速项**；gfx1201 拿到的是 fp8/int8，而 H3 全程 bf16 → 别人提升大、我们零收益，两者不矛盾。
+- 21:39 澄清：ROCm 10.2 的"新增支持"清单里**没有 R9700**（gfx1201 是之前版本已支持）；10.2 对 R9700 是"维护 + 框架升级"，非专属加速。
+
+### 阶段 11：换 torch 2.15 + 重编 flash-attn（❌ 折腾到底，零收益）
+
+这是最曲折的一段，中间多次"结论反转"，按时间线记：
+
+1. **17:15 第一次尝试**：成功把 torch 2.12+rocm7.14 全套换成 2.15.0+rocm10.2。依赖链：torch 228MB + triton 466MB + rocm-sdk-core 480MB + device-gfx1201 349MB + libraries 275MB。9700 直连 AMD 源只有 4–11 KB/s → 改本机 pip download（3.4 MB/s，快 300 倍）再 scp。
+   - 实测：torch2.12+MIOpen+flash = 207.5 s；torch2.15+MIOpen3.6.2+Triton attention = **487.1 s（慢 2.3 倍）**。
+   - 根因：flash_attn_2_cuda.so 为 torch 2.12 编译，2.15 上报 `hipErrorInvalidKernelFile` → 退化成 Triton 慢路径。
+2. **17:20 用户拍板"把零件按新版重新编译"**：编译 flash-attn 2.8.4 → 成功（COMPILE EXIT=0，159 MB），但加载后 GPU kernel 仍 `hipErrorInvalidKernelFile` → 当时判定"地基问题，无解"。
+3. **19:30 反转 — AMD 官网找到真根因**：ROCm 10.2 起用 TheRock 构建，官方安装法 `pip install --index-url .../whl-next/ "torch[device-gfx1201]" "torchvision[device-gfx1201]" torchaudio`。**漏装了隐藏依赖 `amd-torch-device-gfx12-0`（AOTriton 预编译 flash kernel，172 MB）** → 补齐后 torch 2.15 在 gfx1201 上 GPU kernel 正常（`KERNEL_OK 32.0`）。
+4. **20:55 重编译成功**：flash-attn 2.8.4 针对 torch2.15 编译成功（约 80 分钟，1830+ gfx1201 内核变体），`FLASH_KERNEL_OK ... finite: True`。"零件按新版重编译"任务本身完全成功。
+5. **21:15 最终结案 — 零收益**：用 commit 镜像建 `comfy-render102`，真实渲染 A/B：新版 torch2.15+MIOpen3.6.2+新编 flash = **207.4 s** vs 生产 207.5 s，**差 0.05%，零收益**。
+   - 人话结论：官网答案找到并验证了——"跑不起来"是漏装一个隐藏 kernel 包，补上后新版完全能跑，flash 也重编成功了。但速度和原来一模一样。**换底层毫无帮助，维持现状。**
+
+### 阶段 12：pi-H3 DWD 2/4 步路线（✅ 另一条小样线，快 4～8 倍）
+
+- 背景：之前只盯"给现有 8 步加加速开关"，漏了 RDNA4-Accel 仓库 example_workflows 里的 pi-H3 DWD 路线 —— 这是**换一套出图方式**，非加开关。
+- 原理：pi-Flow v2 蒸馏 2/4 步 + DWD（Decoding Without a Decoder）最后一步直接吐像素、跳过 VAE 解码器。
+- 作者实测（R9700，1344×768，5 秒，2 步）：47 s warm / 102 s cold，约 4.8 倍。
+- 下载两个适配器（各 2.04 GiB，sha256 已校验）：`pi_h3_2step_dwd_adapter_int8_convrot.safetensors`、`pi_h3_4step_dwd_adapter_int8_convrot.safetensors`。
+- 测试环境：独立容器 `comfy-pih3-test`（8189），生产全程队列 0、未动。
+- 踩坑：① extra_model_paths 路径不能再加 `models/` 前缀；② BlockSparseAttention 必填 `selection.tau`；③ pi-Flow Scheduler 只输出 SIGMAS 不输出 MODEL，BasicGuider.model 要直连 BLOCK 输出；④ **测试容器 ulimit 1024 会 `Too many open files`，加 `--ulimit nofile=65536:65536`**（这个坑 12-03 第一天又踩了一次，见阶段 14）。
+- 实测（1344×768，5.17 s）：2 步冷 64.57 / 热 47.01 s；4 步冷 78.56 s。与作者宣称 47 s 吻合。
+- 一次误判：初测 ref2va + pi-H3 "角色没锁住" → 复查发现是**我接线错了**（conditioning 用了 ImageToVideo，没有参考图入口），不是适配器不兼容。改用 `easy MiniMaxH3ReferenceToVideoBridge` 节点后重测：**2 步热 47.04 s，角色锁住，画质清晰**。
+- EP01 镜一同镜对比（480×864，8 秒，同 seed，3 参考图）：8 步 205.6 s / 4 步 70.7 s / 2 步冷 51.9 s / 热 24.6 s。
+- 画质结论：2 步/4 步在 3.2 s 快速挥手帧都糊成粉色拖影，4 步救不了；**动作镜保留 8 步，文戏/慢镜头用 2 步**。
+
+### 阶段 13：分镜审查页接入两个按钮（12-03 01:04）
+
+- 新增「R9700 全渲正8步」「R9700 全渲小样2步」，跟随 9700 480P/768P 联动，旧「9700 全镜渲染」不动。
+- 改动：生产容器装 piFlow 节点包（24M，docker cp）；新建 `workflows/MiniMax_H3_piH3_2step_r2v_amd9700.json`（21 节点）；`workflow-specs.js` 加 spec；`config.json` 加机器 `amd9700-pih3-2step`；`ShotsPage.jsx` 加按钮 + 分辨率联动。
+- 端到端验证（生产 8188 真实提交）：2 步 480×864 → **43.93 s** 出片成功。
+- 注意：系统分镜渲染的分辨率换算是 480P=544×960、768P=736×1312，与手动测试的 480×864 不同。
+
+### 阶段 14：GPU 卡死排障 → 真凶是 ulimit（12-03 15:00–16:10）
+
+- 事故：用户提交 9700 + 5070 渲染后全停。查 9700：容器 `comfy-wow` Exited(139)，内核日志 `amdgpu sq_intr: error` → `MES failed to respond` → `device wedged, but recovered through reset` → 显卡计算队列超时被驱动强制重置。
+- 第一次误判：怀疑测试镜像 + 双 ROCm 库混搭；换回正式镜像后 2 步仍卡死。
+- 第二次误判：做对照实验，临时容器关 MIOpen 后 2 步正常（63.62 s），**坐实"MIOpen 与 2 步冲突"**。用户质疑"你确定？"→ 承认该实验把 MIOpen 和 ulimit 两个变量绑一起改了，归因不成立。
+- **四组交叉实验（一次只改一个变量）**：
+
+  | 2 步实验 | MIOpen | ulimit | 结果 |
+  | --- | --- | --- | --- |
+  | 生产默认 | 开 | 1024 | ❌ 卡死（GPU Hang） |
+  | 临时 A | 关 | 65536 | ✅ 63.62 s |
+  | 临时 B | 开 | 65536 | ✅ 45.67 s |
+  | 8 步生产 | 开 | 1024 | ✅ 204.24 s |
+
+- **最终结论：MIOpen 无辜；真凶 = 文件句柄上限 `ulimit -n=1024` 太低**。2 步 pi-H3 加载阶段打开文件过多 → GPU 计算队列超时 Hang；8 步负载模式不同，未触发。
+- 教训：对照实验必须一次只改一个变量。
+
+### 阶段 15：修复落地 + 双验证（12-03 16:12–16:17）
+
+- 脚本 `restart_comfy_official_ulimit_20261203.sh`：基于已验证脚本，**唯一改动 = 加 `--ulimit nofile=65536:65536`**，其余镜像/env/挂载/参数全不动，MIOpen 仍开。
+- 执行前队列 0/0，备份原配置 `comfy-wow-inspect-before-ulimit-20261203.json`，`docker stop → rm → run`，HTTP 200。
+- 确认：`HostConfig.Ulimits=[{"Name":"nofile","Hard":65536,"Soft":65536}]`。
+- **验证结果：2 步 46.03 s ✅（此前生产上必卡死）；8 步 206.11 s ✅（与基准 204.24/205.61 一致，无退化）**。本次验证期间 kern.log 无新增 GPU 报错。
+- 产物：`verify_final_ulimit_2step.mp4` / `verify_final_ulimit_8step.mp4`。
+- 收尾：删除旧脚本（工作区 + 9700），写中文备忘录 `9700重建备忘录.md`，项目长期记忆固化"重建必用 ulimit 版脚本"。
+
+---
+
+## 四、最终生产配置（别乱动）
+
+- 容器：`comfy-wow`，镜像 `paiton-minimax-h3:local-v1.4.0-miopen`
+- `COMFYUI_ENABLE_MIOPEN=1`（别关）
+- `--ulimit nofile=65536:65536`（必须，否则 2 步卡死）
+- `LD_LIBRARY_PATH` 含 `/opt/rocm/core-10.2/...` **和** `/opt/rocm/core-7.14/...`（删 10.2 会启动卡死）
+- `PAITON_GPU_ARCH=gfx1201`、`--use-flash-attention`
+- ComfyUI 0.45.6 + torch 2.12+rocm7.14 + flash-attn 2.8.4（生产那个 .so 是容器内源码编译产物，166 MB）
+- 8 步工作流：`MiniMax_H3_Easy_r2v_amd9700_novoice.json`（含节点 9001 H3BundleAccel，无 SageAttention）
+- 2 步工作流：`MiniMax_H3_piH3_2step_r2v_amd9700.json`（21 节点，piFlow + DWD）
+
+**重建容器必须用** `restart_comfy_official_ulimit_20261203.sh`，且先确认 `/queue` 的 running/pending 都为 0。
+
+---
+
+## 五、踩坑速查
+
+| 坑 | 现象 | 解法 |
+| --- | --- | --- |
+| ComfyUI 缓存假象 | 同参重复提交返回 1.25 s | 看日志 `Prompt executed in X seconds` 才是真值 |
+| 125B / ComfyUI 单卡互斥 | 125B 引擎 alloc 失败退出 | 起 125B 前先停 ComfyUI，确认显存≈0.05G |
+| 测新版忘停生产 | 生产 OOM unloading models | 测新版先停生产，测完立刻删测试容器 |
+| `PYTHONPATH` 遮蔽 | 装了新包但 import 仍是旧的 | 把新包路径放最前，或改名旧目录 |
+| `docker cp` 目录嵌套 | 变成 `comfy-0.45/` | 手动 mv 调整 |
+| 9700 直连 GitHub/AMD 源极慢 | clone/pip 卡死 | 本机走代理 `127.0.0.1:7890` 下载再 scp |
+| curl 直连 codeload 截断 | 坏包 | `gzip -t` 必查 |
+| 测试容器 ulimit 1024 | `Too many open files` / GPU Hang | 加 `--ulimit nofile=65536:65536` |
+| 脚本 CRLF | bash 报 `-e: 未找到命令` | 转 LF |
+| ref2va 参考图没锁住 | 角色乱变 | 用 `easy MiniMaxH3ReferenceToVideoBridge`，不是 ImageToVideo |
+| 2 步小样糊手 | 快速挥手粉色拖影 | 4 步也救不了，是 480P 运动模糊；动作镜用 8 步 |
+| MIOPEN 对 SD/FLUX 可能有害 | 出图从 0.9 s 变 85 s | 若这台机器跑 SD/FLUX 异常慢，第一时间关 MIOPEN |
+
+---
+
+## 六、一句话总结
+
+> 这两天真正把 8 步正式档从 273 秒压到 206 秒（−24.5%）的，只有三件事：**升级 ComfyUI 0.45.6（−11 s）、RDNA4-Accel 的 TE BF16（−11 s）、打开 MIOpen（−36.5 s）**；flash-attention 本来就开着，它一个人就值 100 秒。
+> ROCm 10.2、换 torch、重编 flash-attn、换 SageAttention、升驱动——全都试过，全是零收益或负收益，已明确放弃。
+> 今天还根治了 2 步卡死（真凶是文件句柄上限 1024，不是 MIOpen），2 步小样现在能稳定 46 秒出片。
