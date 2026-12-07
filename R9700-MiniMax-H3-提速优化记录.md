@@ -287,14 +287,19 @@
 ### 阶段 19：Paiton 原生引擎调研（12-07，方向性发现）
 
 **Vpoile1 的独立程序有正式名字：Paiton**（`Eliovp-BV/paiton-vllm-plugin`）。
+**本文全部结论已按官方 GitHub 仓库原文重新核对**（本地副本在 `paiton_official/`），并据此更正三条早期误判。
 
-- **更正 12-07 早先的错误结论**："接不了现有 ComfyUI 工作流/前端按钮" —— **错**。v1.2 有官方 ComfyUI 节点 `MiniMax H3 Ref2VA (Paiton server)`，ComfyUI 可以只当遥控器（实际计算在独立 server 容器里）。
-- 9700 上**已装 v1.1.0**（仓库 `/home/si/h3/`、5 个镜像），且**权重 10/12 个 sha256 与官方 lock 完全匹配，只缺 12.5 GB 的 w4a8 底模**（不是"要下 50.9 GB 格式不兼容"）。
-- v1.2 速度（官方实测，单 R9700）：864×480 1图 30.4 s、3图 33.4 s、9图 44.3 s、**1344×768 9图 114.1 s**；参考图编码只要 0.6 s（旧路线大头被砍掉）。
+- **更正 1**："接不了现有 ComfyUI 工作流/前端按钮" —— **错**。v1.2 有官方 ComfyUI 节点 `MiniMax H3 Ref2VA (Paiton server)`（源码 `native/comfyui/paiton_h3v_client/__init__.py`），ComfyUI 可以只当遥控器（实际计算在独立 server 容器里，源码 docstring 明写 "No model code runs inside ComfyUI"）。
+- **更正 2**："v1.2 权重就是 Comfy-Org 原版，9700 已有 10/12 个 sha256 全对" —— **完全错**。官方有**两套独立权重体系**：
+  - **v1.1.0**（ComfyUI 内跑）：`models/MiniMax-H3/checkpoints.lock.json`，Comfy-Org 原版 `.safetensors`，9700 已有 10/12 个 sha256 全对，**只缺 12.5 GB 的 w4a8 底模**；
+  - **v1.2**（原生 runner）：`models/MiniMax-H3/native/checkpoints.lock.json`，`EliovpAI/MiniMax-H3-FP8-Paiton-RDNA4` 的**自打包 `.bin`**，63 个文件、Turbo4 首次下载 **50.91 GB**，**9700 上一个都没有**（连 audio VAE 的 sha256 都与现有 `.safetensors` 不同）。
+  - 错因：当时只读了 `models/` 下那个 lock，没发现还有 `native/` 下另一个。
+- **更正 3**："官方 README 说 50.9 GB 是含两套 preset 的口径" —— **说反了**。原文 `50.9 GB for Turbo4, 20.5 GB more for Turbo8`，50.9 GB 就是单 turbo4。
+- v1.2 速度（官方实测，单 R9700）：864×480 1图 30.4 s、3图 33.4 s、9图 44.3 s、**1344×768 9图 114.1 s**；**参考图编码只要 0.6 s**（旧路线大头被砍掉，采样才是大头）。
 - 1 参考图时 latent **逐位相同**（max_abs_diff 0.0）；9 参考图时布局会变（CLIP-I 0.842）。
-- 限制：768p 最长 9.4 秒（token 上限 ~82,000）、不支持纯音频参考、GPU 独占、宿主内存需 ≥41 GB（9700 available 37 GB，会退磁盘流式 +2 s）。
+- 限制：768p 最长 9.4 秒（token 上限 ~82,000）、不支持纯音频参考、GPU 独占、宿主内存需 ≥41 GB（9700 available 37 GB，会退磁盘流式 +2 s）、**镜像不能自建**（`artifacts/` 不公开）。
 
-完整调研见 `Paiton独立引擎调研_1207.md`。
+完整调研见 `Paiton独立引擎调研_1207.md`（含官方文件对照表、源码实测、三条自我纠错）。
 
 ---
 
@@ -357,4 +362,4 @@
 >
 > **另一个更值钱的发现**：正式提词稿 §0 的「暗调 / 欠曝 / 半明半暗 / 黑柔」在之前的英文翻译里全丢了，还写上了矛盾的美容提词，导致角色被画白、脸上没光影层次。按 §0 原文重写后完全解决——**这比任何引擎优化都更能提升成片质感**。
 >
-> **未来的方向**：**Paiton**（Vpoile1 的独立程序，Eliovp 出品）——纯 HIP 原生 runner，768P 9 参考图 114 秒、参考图编码只要 0.6 秒、1 图时 latent 与 BF16 逐位相同，9700 上已装 v1.1.0 且权重 10/12 个 sha256 全对。**它有官方 ComfyUI 节点**，不是"推倒重来"。但它要独占 GPU、768p 最长 9.4 秒，得实测才知道能不能替掉现有链路。
+> **未来的方向**：**Paiton**（Vpoile1 的独立程序，Eliovp 出品）——纯 HIP 原生 runner，768P 9 参考图 114 秒、参考图编码只要 0.6 秒、1 图时 latent 与 BF16 逐位相同，**有官方 ComfyUI 节点**不是"推倒重来"。9700 上已装 v1.1.0（只差 12.5 GB）；v1.2 原生 runner 需要另下 50.91 GB 权重 + 独占 GPU，且 768p 最长 9.4 秒，得实测才知道能不能替掉现有链路。
