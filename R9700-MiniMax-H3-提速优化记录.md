@@ -1,11 +1,11 @@
 # AMD R9700 · MiniMax H3 出图提速完整实战记录
 
-> 时间：2026-12-02 ～ 2026-12-07
+> 时间：2026-12-02 ～ 2026-12-11
 > 硬件：AMD Radeon AI PRO R9700（gfx1201 / RDNA4，32GB），宿主机 Ubuntu 26.04.1 + 内核 7.0
 > 软件：ComfyUI 0.34 → 0.47.0，PyTorch 2.12 + ROCm 7.14，flash-attn 2.8.4（CK 后端）
 > 目标：在不破坏生产（125B 大模型 + ComfyUI 单卡互斥）的前提下，压低 MiniMax H3 单镜渲染耗时
 >
-> **阶段 1～15 是 12-02 ～ 12-03；阶段 16～19 是 12-07 的后续（4 步档上线、提词暗调纠错、768P 基准更正、Paiton 调研）。**
+> **阶段 1～15 是 12-02 ～ 12-03；阶段 16～19 是 12-07 的后续（4 步档上线、提词暗调纠错、768P 基准更正、Paiton 调研）；阶段 20 是 12-11（CK Attention A/B 实测 + GPU Hang 事故）。**
 > 12-05 ～ 12-06 的完整记录见 `R9700调试汇总_1205-1207.md` 与 GitHub 上的《R9700 · Qwen4 35B 升级与三方精度对比汇总》。
 
 ---
@@ -27,6 +27,7 @@
 | 档位 | 冷启动 | 热态 | 用途 |
 | --- | --- | --- | --- |
 | 8 步正式（原流程） | 206 s | ~186 s | 正式交付，动作完整 |
+| **8 步 + CK Attention + Sol（12-11 测试容器实测）** | **120 s** | — | ⚠️ 比当前生产快 2.4×，尚未并入生产 |
 | 4 步（pi-H3） | 70.7 s | **55 s**（正式稿） | **768P 175 s**；动作比 2 步完整，静态画质与 8 步无差 |
 | 2 步（pi-H3） | 51.9 s | 24.6 s | 只看小样；快速动作糊 |
 
@@ -332,6 +333,7 @@
 | 9700 直连 GitHub/AMD 源极慢 | clone/pip 卡死 | 本机走代理 `127.0.0.1:7890` 下载再 scp |
 | curl 直连 codeload 截断 | 坏包 | `gzip -t` 必查 |
 | 测试容器 ulimit 1024 | `Too many open files` / GPU Hang | 加 `--ulimit nofile=65536:65536` |
+| **★★ 测试容器与生产容器同时占显存推理** | 生产容器 OOM → GPU Hang → Exited 139 崩溃 | A/B 全程用独立测试容器；务必先 `docker stop` 测试容器、确认显存释放，才可向生产提交任务。绝不同时跑 |
 | 脚本 CRLF | bash 报 `-e: 未找到命令` | 转 LF |
 | ref2va 参考图没锁住 | 角色乱变 | 用 `easy MiniMaxH3ReferenceToVideoBridge`，不是 ImageToVideo |
 | 2 步小样糊手 | 快速挥手粉色拖影 | 4 步也救不了，是 480P 运动模糊；动作镜用 8 步 |
@@ -363,3 +365,42 @@
 > **另一个更值钱的发现**：正式提词稿 §0 的「暗调 / 欠曝 / 半明半暗 / 黑柔」在之前的英文翻译里全丢了，还写上了矛盾的美容提词，导致角色被画白、脸上没光影层次。按 §0 原文重写后完全解决——**这比任何引擎优化都更能提升成片质感**。
 >
 > **未来的方向**：**Paiton**（Vpoile1 的独立程序，Eliovp 出品）——纯 HIP 原生 runner，768P 9 参考图 114 秒、参考图编码只要 0.6 秒、1 图时 latent 与 BF16 逐位相同，**有官方 ComfyUI 节点**不是"推倒重来"。9700 上已装 v1.1.0（只差 12.5 GB）；v1.2 原生 runner 需要另下 50.91 GB 权重 + 独占 GPU，且 768p 最长 9.4 秒，得实测才知道能不能替掉现有链路。
+
+
+---
+
+## 八、12-11 补充：CK Attention A/B 实测（AMD 12-09 官方加速验证）
+
+### 缘起
+AMD 12-09 官方博客（测试编号 RPW-567）：同一张 R9700、硬件不动，只把 ComfyUI 0.37 → 0.44.2 并启用新加速（AMD ComfyKitchen Attention），MiniMax H3 出片从 5:20 降到 2:54。核实为真实数据，但含两个变量：
+1. **INT8 矩阵乘法优化**（0.44.2 起自带）——我们已是 0.47.0，早就有；
+2. **`--use-ck-attention` 启动参数**——我们生产用的是 `--use-flash-attention`，从未试过 CK。这是唯一可能的新增益点。
+
+### A/B 方法（独立测试容器，不动生产）
+- 起测试容器 `comfy-ck-test`（端口 8189），挂载照抄生产 + 加 `--use-ck-attention`；生产 `comfy-wow` 全程不重启、不改参数。
+- 同一基准工作流 `/home/si/verify_solattn_prompt.json`（480×864、8 秒 192 帧、8 步、同 seed 同提词同参考图）。
+- 两个变体：
+  - **纯 CK 版**：删除 BlockSparseAttention 节点（Sol），model 回直连 → `wf_ck_pure.json`
+  - **CK+Sol 版**：保留稀疏节点 → `wf_ck_plus_sol.json`
+- 三个坑：① 测试容器必须挂 `-v /home/si/h3/paiton-h3-data/models:/opt/extra-models:ro`（漏挂 → 校验失败）；② 设备直通用 `--device /dev/kfd` + `--device /dev/dri`，不是 `--gpus all`；③ 测试容器 kitchen 0.2.41（生产 0.2.43），LoRA 有 shape 报错但不影响出片。
+
+### 实测结果
+| 配置 | 耗时 | ComfyUI 自报 | 画质 |
+| --- | --- | --- | --- |
+| 生产 flash-attn + Sol（历史基准） | 290 s | — | 正常 |
+| CK 纯版（无 Sol） | ~154 s | 147.92 s（14.35 s/it） | 正常，无崩坏 |
+| **CK Attention + Sol（叠加）** | **~120 s** | **114.32 s（11.45 s/it）** | 正常，五官/纹理/光影完整 |
+
+- 两次均真跑满 8 步采样，非"闪退式侥幸"。**CK+Sol 比当前生产快 2.4×，比 AMD 官方单开 CK 还快**——Sol 稀疏注意力能叠加在 CK 后端上。
+- 视频文件 CK 版比 Sol 版小 1/3，抽帧比对画质无损失，属编码效率差异。
+- 成品：`CKATTN_test_480P.mp4`、`CKATTN_plus_Sol_480P.mp4`、`Sol_baseline_480P.mp4`（本地工作区）。
+
+### ★★ 事故：生产容器 GPU Hang 崩溃（Exited 139）
+- **根因**：为做"生产同条件对照"，在测试容器仍占显存时向生产容器提交任务 → 两容器同时抢显存 → OOM（`VRAM Allocation failed`）→ GPU Hang → Python Aborted/Segfault。生产日志 `HW Exception ... reason: GPU Hang`。
+- **恢复**：确认测试容器队列空 → `docker stop comfy-ck-test`；生产容器已死、队列自然空 → 用照抄 `restart_comfy_official_ulimit_20261203.sh` 的 docker run 命令重建（跳过开头查 8188 队列那步，容器挂了查不到会卡住）。
+  - 小坑：脚本 `set -e` + curl 探测失败会提前退出，但容器其实已创建成功，重跑健康轮询即可。
+  - 恢复验证：8188 HTTP 200、ulimit 65536、nofile 65536:65536、custom_nodes 全加载、队列空、`--use-flash-attention` 保留。
+- **铁律**：A/B 测试容器与生产容器绝不能同时持有显存/同时推理。测试容器占用期间禁止向生产提交任何任务。
+
+### 结论落地
+- **生产未改**：仍是 flash-attn + Sol（290 s 档）。CK+Sol 120 s 是测试容器实测，若要享受需把生产启动参数改成 `--use-ck-attention` 并重启——待用户决定。
