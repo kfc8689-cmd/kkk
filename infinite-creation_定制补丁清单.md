@@ -117,6 +117,19 @@
 - 备份：`workflows/custom_ic-tela加速-5070ti.json.bak_切NVFP4前_*`
 - 切换前模型：`Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8_0909.safetensors`（如需回退，把节点 1 两个模型名改回即可）
 
+#### ★ 画质关键：必须挂匹配的 LoRA（2026-12-11 修复"手糊"）
+
+- **根因**：官方示例的 `euler 6 步`是**配了加速 LoRA** 才画质的；我们之前 6 步**裸跑无 LoRA** → 手部/细节发糊。不是 Tela 的问题，也不是 NVFP4 的问题。
+- **官方示例**：6 步 + 两个 LoRA（`turbo_v4_step600_ema_pruned_comfyui` + `MysticXXX_MMH3-V4`，branch 模式）——但那是给 hybrid int8 模型的，**跟 NVFP4 不兼容**（报 `adaln_proj names no linear of the model`）。
+- **当前可用配置**（已验证出片，节点 40）：
+  - `lora_name` = `Minimax_H3_Ref2v_Turbo_8step_v1.0_768p_comfyui_BF16.safetensors`
+  - `strength` = 1.0，`mode` = `branch`
+  - 主节点 2 的 `lora_stack` = `["40", 0]`
+  - steps 保持 6（实测 6 步+LoRA 与 8 步+LoRA 画质接近，6 步更快，按官方默认）
+- **验证**：同 seed 同镜头跑 6 步/8 步两版，抽帧对比均清晰；成片 480×864 带音轨。
+- LoRA 名"`8step`"是训练预设名，实测配 6 步正常出片，不必强行改 8。
+- 备份：`workflows/custom_ic-tela加速-5070ti.json.bak_加LoRA前_*`
+
 ---
 
 ## 上游架构变化（已处理）
