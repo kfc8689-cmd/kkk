@@ -2,7 +2,7 @@
 
 > 上游 `SwotAtmk/infinite-creation` 每次更新，把更新合并进 `local/custom` 即可重放本层定制。
 > 冲突只可能出现在下面列出的文件里——其它地方上游随便改都不用管。
-> **最近一次更新：2026-12-10（合并上游 3D导演台），自检 20/20 通过。**
+> **最近一次更新：2026-12-11（Tela 按钮切到官网 NVFP4 模型），自检 20/20 通过。**
 
 ---
 
@@ -101,6 +101,21 @@
   - 单镜：`TELA渲染` → `regen(s.id, true, true, 'local-tela', true)`，分辨率跟随「9700 768P」档（`follow9700`）
 - 提词里 `CreateVideo` 必须接音频：`"audio": ["6", 1]`，否则成片无声
 - 端到端验证产物：`VERIFY_Tela_00001_.mp4`（带音轨）
+
+#### Tela 模型档位（2026-12-11 切换到 NVFP4）
+
+- **当前 4600「Tela 加速」按钮用的模型**（`workflows/custom_ic-tela加速-5070ti.json` 节点 1）：
+  - `ref2va_model` / `fl2va_model` = `minimax-h3-ref2va-nvfp4.safetensors`（官网 NVFP4 DiT，12.83G）
+  - `text_encoder` = `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`（15G，原有）
+  - `video_vae` = `minimax_h3_video_vae_int8_convrot.safetensors`（2.81G，12-11 新下）
+  - `audio_vae` = `minimax_h3_audio_vae_fp32.safetensors`（原有）
+- **关键坑**：NVFP4 DiT 必须配 **INT8 convrot video VAE**，配 fp16 VAE 会报 dtype 不匹配；text encoder 用 NVFP4-AWQ 版
+- 官网模型下载源：`hf-mirror.com/sfumato-ai/MiniMax-H3-NVFP4`（DiT）、`hf-mirror.com/Comfy-Org/MiniMax-H3`（VAE），直连被墙走 hf-mirror
+- **实测对比**（EP29 表白镜，同 4 图 / 同 seed / 同参数，跑两轮）：NVFP4 平均 86.2s vs 旧 INT8 94.1s，**只快约 8%**（官方 1.4–1.8 倍是 96G 满血卡数据，5070Ti 16G 受固定开销摊薄）
+- NVFP4 真正价值：**显存友好**（DiT 44/50 块驻留 vs INT8 25/50），长镜头/高分辨率更稳不爆显存；短镜头提速不明显
+- 切换是**热读**：工作流 JSON 每次提交从磁盘读（workflow-runner `loadSpecSource`），改完立即生效，无需重建/重启
+- 备份：`workflows/custom_ic-tela加速-5070ti.json.bak_切NVFP4前_*`
+- 切换前模型：`Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8_0909.safetensors`（如需回退，把节点 1 两个模型名改回即可）
 
 ---
 
