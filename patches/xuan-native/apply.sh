@@ -9,10 +9,16 @@ echo "项目根目录: $(pwd)"
 # 若本次改动已在，提示无需重复
 if grep -q "isXuan" lib/core/backend.js 2>/dev/null; then
   echo "检测到 XUAN 补丁已应用（backend.js 含 isXuan）。如需重打，请先 git checkout 还原基线文件。"
+  # 补打检查：老版本部署可能缺 05-tools-xuan-config.patch（cfg.xuan 未注入）
+  if ! grep -q "m.xuan" lib/agent/tools.js 2>/dev/null; then
+    echo "警告：检测到缺少 05 补丁（tools.js 未注入 cfg.xuan）。"
+    echo "       当前靠 xuan.js 硬编码默认值运行；建议手动补上："
+    echo "       在 tools.js 的 'cfg.comfyui = {...}' 行后加 'if (m.xuan) cfg.xuan = { ...(cfg.xuan||{}), ...m.xuan };'"
+  fi
   exit 0
 fi
 
-for p in 03-xuan-js.patch 01-backend.patch 02-shots-page.patch 04-config.patch; do
+for p in 03-xuan-js.patch 01-backend.patch 02-shots-page.patch 04-config.patch 05-tools-xuan-config.patch; do
   echo "--- 应用 $p ---"
   if git apply --check "patches/xuan-native/$p" 2>/dev/null; then
     git apply "patches/xuan-native/$p"
