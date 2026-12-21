@@ -1,0 +1,198 @@
+// XUAN 独立 C++ 引擎后端（R9700）。
+// 与 backend.js 的 native/runninghub 并列，作为第三种渲染后端。
+//
+// 为什么需要它：XUAN 不是 ComfyUI，自带 HTTP API（/v1/h3/submit、/v1/h3/jobs/<id>、
+// /v1/h3/artifacts/<id>），协议与 ComfyUI 的 /prompt + /history + /view 完全不同。
+// 本模块把 4600 的 ComfyUI 工作流翻译成 XUAN 提交参数，并轮询/下载产物，
+// 对外暴露与 comfyui.js / runninghub.js 完全一致的函数签名，供 backend.js 分派。
+//
+// 参考图传输：XUAN 自身不提供上传接口，ref_images 必须是 9700 本地绝对路径。
+// 因此 uploadXuanInput 把文件 POST 到 9700 上的极简收图端点（xuan_file_server.py，
+// 默认 http://<host>:8191/upload），由它存到 INPUT_DIR 并把文件名回填进工作流。
+// 成片下载走同一端点的 /view?file=<绝对路径>&kind=output。
+//
+// 本文件为纯新增文件，原作者更新 4600 时不会被覆盖 —— 补丁见 patches/。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const norm = (u) => String(u || '').replace(/\/+$/, '');
+
+// —— 配置 ——
+// XUAN 只监听 127.0.0.1:8799，外部机器连不上；9700 上的 xuan_file_server.py(8191)
+// 把 /v1/* 透明转发到 8799，并额外提供收图/下载端点。所以 API 和文件都走同一个网关。
+// machine.baseUrl = 网关地址（createToolRuntime 会覆盖进 cfg.comfyui.baseUrl）。
+const XUAN_API = (cfg) => norm(cfg?.xuan?.gatewayBase || cfg?.comfyui?.baseUrl || 'http://192.168.1.241:8191');
+const FILE_SRV = (cfg) => norm(cfg?.xuan?.gatewayBase || cfg?.xuan?.fileServerBase || 'http://192.168.1.241:8191');
+// XUAN 收图端点存盘的目录（9700 上），submit 时 ref_images 用这里的绝对路径。
+const INPUT_DIR = (cfg) => cfg?.xuan?.inputDir || '/home/si/xuan_bridge/input';
+// 亮版 LoRA（pika），固定注入；强度可配。
+const LORA = (cfg) => cfg?.xuan?.lora || '/home/si/comfy-wow/models/loras/pika_h3_flex_ref2va_v1_bf16.safetensors';
+const LORA_STRENGTH = (cfg) => Number(cfg?.xuan?.loraStrength ?? 1.0);
+
+async function jget(url, timeoutMs = 15000) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  const txt = await res.text();
+  let body; try { body = JSON.parse(txt); } catch { body = txt; }
+  if (!res.ok) throw new Error(`XUAN GET ${url} -> ${res.status}: ${String(txt).slice(0, 300)}`);
+  return body;
+}
+async function jpost(url, obj, timeoutMs = 60000) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(obj),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const txt = await res.text();
+  let body; try { body = JSON.parse(txt); } catch { body = txt; }
+  if (!res.ok) throw new Error(`XUAN POST ${url} -> ${res.status}: ${String(txt).slice(0, 500)}`);
+  return body;
+}
+
+// XUAN 要求帧数 = 17k+5。4600 传 seconds（浮点，24fps 近似），取最接近的合法帧数。
+function framesFromSeconds(sec) {
+  const raw = Math.max(5, Math.round(Number(sec) * 24));
+  const k = Math.max(0, Math.round((raw - 5) / 17));
+  return 17 * k + 5;
+}
+
+// 从 ComfyUI 工作流提取 XUAN 提交参数（逻辑来自已验证的 xuan_bridge.py parse_workflow）。
+export function parseXuanWorkflow(wf) {
+  let easy = null, steps = 8, seed = null, filenamePrefix = 'xuan_x';
+  const loadImages = [];
+  for (const node of Object.values(wf || {})) {
+    if (!node || typeof node !== 'object') continue;
+    const ct = node.class_type || '';
+    const ip = node.inputs || {};
+    if (ct === 'MiniMaxH3Easy') easy = ip;
+    else if (ct === 'BasicScheduler' && ip.steps) steps = Number(ip.steps);
+    else if (ct === 'RandomNoise' && ip.noise_seed != null) seed = Number(ip.noise_seed);
+    else if (ct === 'LoadImage' && ip.image) loadImages.push(String(ip.image));
+    else if (ct === 'SaveVideo' && ip.filename_prefix) filenamePrefix = String(ip.filename_prefix);
+  }
+  if (!easy) throw new Error('工作流中未找到 MiniMaxH3Easy 节点，无法用 XUAN 渲染');
+
+  const prompt = easy.prompt || '';
+  const mode = easy.mode || 'reference';
+  let w = Number(easy.width) || 0, h = Number(easy.height) || 0;
+  const res = String(easy.resolution || '');
+  const ar = String(easy.aspect_ratio || '9:16').replace(/\s/g, '');
+  // 模板占位 1344x1344 或缺失时按分辨率档推导（768P 竖屏=768x1376；480P 竖屏=432x768）
+  if (w <= 0 || h <= 0 || (w === 1344 && h === 1344)) {
+    const baseH = res.startsWith('768') ? 1376 : 768;
+    h = baseH;
+    w = ar === '9:16' ? Math.round((baseH * 9 / 16) / 16) * 16 : Math.round((baseH * 16 / 9) / 16) * 16;
+    w = Math.max(256, Math.floor(w / 16) * 16);
+  }
+  const sec = easy.seconds ?? easy.length ?? 5;
+  const frames = easy.seconds != null ? framesFromSeconds(sec) : Number(sec);
+  if (seed == null) seed = 6558667723129539;
+
+  // 只保留 prompt 实际引用的 REF_N 张（ComfyUI 会挂道具图，多传会错位）。
+  const nums = [...String(prompt).matchAll(/__MINIMAX_H3_REF_(\d+)__/g)].map((m) => Number(m[1]));
+  const keep = nums.length ? Math.max(...nums) : loadImages.length;
+  const refImages = loadImages.slice(0, keep);
+
+  const hasRefs = refImages.length > 0 || mode === 'reference';
+  return {
+    prompt,
+    mode: hasRefs ? 'ref2va' : 't2va',
+    width: w, height: h, frames, steps, seed,
+    refImages, filenamePrefix,
+  };
+}
+
+// —— 参考图上传：POST 到 9700 极简收图端点，返回文件名 ——
+export async function uploadXuanInput(cfg, localPath, filename) {
+  const buf = fs.readFileSync(localPath);
+  const form = new FormData();
+  form.append('image', new Blob([buf]), filename);
+  form.append('overwrite', 'true');
+  const res = await fetch(norm(FILE_SRV(cfg)) + '/upload', {
+    method: 'POST', body: form, signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error('XUAN 上传参考图失败 ' + res.status + ': ' + (await res.text()).slice(0, 300));
+  const j = await res.json();
+  return j.name || filename;
+}
+
+// —— 提交 + 轮询 + 产物，返回 { prompt_id, outputs, entry } ——
+export async function generateXuan(cfg, workflow, { timeoutMs = 30 * 60 * 1000, pollMs = 2000, onStatus, onSubmitted, isAborted } = {}) {
+  const p = parseXuanWorkflow(workflow);
+  const jobTag = crypto.randomUUID();
+  const outName = `${p.filenamePrefix.replace(/[^\w\-]/g, '_')}_${jobTag.slice(0, 8)}.mp4`;
+  const outPath = `/home/si/xuan/build/renders/${outName}`;
+
+  // 参考图文件名 -> 9700 上绝对路径（收图端点存盘目录）
+  const refImages = p.refImages.map((name) => `${INPUT_DIR(cfg)}/${path.basename(name)}`);
+  const payload = {
+    prompt: p.prompt,
+    mode: p.mode,
+    width: p.width, height: p.height,
+    frames: p.frames, steps: p.steps, seed: p.seed,
+    ref_images: refImages,
+    loras: [{ path: LORA(cfg), strength: LORA_STRENGTH(cfg) }],
+    out_path: outPath,
+  };
+  if (onStatus) onStatus({ kind: 'queued', prompt_id: jobTag });
+  const submitted = await jpost(XUAN_API(cfg) + '/v1/h3/submit', payload, 60_000);
+  const jobId = submitted.job_id || submitted.jobId || submitted.id;
+  if (!jobId) throw new Error('XUAN submit 未返回 job_id: ' + JSON.stringify(submitted).slice(0, 300));
+  if (onSubmitted) onSubmitted(jobId);
+
+  const deadline = Date.now() + (Number(timeoutMs) > 0 ? timeoutMs : 60 * 60 * 1000);
+  while (Date.now() < deadline) {
+    if (isAborted && isAborted()) throw new Error('任务已停止');
+    let st;
+    try { st = await jget(XUAN_API(cfg) + '/v1/h3/jobs/' + jobId, 15000); }
+    catch (e) { await sleep(pollMs); continue; }
+    const status = String(st.status || '').toLowerCase();
+    if (status === 'done' || status === 'succeeded' || status === 'success' || status === 'completed') {
+      const art = await jget(XUAN_API(cfg) + '/v1/h3/artifacts/' + jobId, 15000).catch(() => ({}));
+      const mp4 = art?.artifacts?.output_mp4_path || st.output_path || outPath;
+      // outputs 结构对齐 collectOutputs：{ kind:'videos', filename, subfolder, type, ... }
+      const outItem = {
+        kind: 'videos',
+        filename: mp4,               // 绝对路径，downloadXuanOutput 直接用
+        subfolder: '', type: 'xuan',
+        format: 'mp4', job_id: jobId,
+      };
+      return { prompt_id: jobId, outputs: [outItem], entry: { outputs: { xuan: { videos: [outItem] } }, job: st } };
+    }
+    if (status === 'error' || status === 'failed' || status === 'cancelled') {
+      throw new Error('XUAN 渲染失败: ' + (st.error || JSON.stringify(st).slice(0, 500)));
+    }
+    if (onStatus) onStatus({ kind: 'progress', value: status, max: 'done', node: 'xuan' });
+    await sleep(pollMs);
+  }
+  throw new Error('XUAN 渲染超时（' + Math.round(timeoutMs / 60000) + ' 分钟），job_id=' + jobId);
+}
+
+// —— 下载成片：走 9700 收图端点的 /view?file=<绝对路径> ——
+export async function downloadXuanOutput(cfg, out) {
+  const url = new URL(norm(FILE_SRV(cfg)) + '/view');
+  url.searchParams.set('file', out.filename);
+  const res = await fetch(url, { signal: AbortSignal.timeout(5 * 60_000) });
+  if (!res.ok) throw new Error('XUAN 下载成片失败 ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const buf = Buffer.from(await res.arrayBuffer());
+  const ct = String(res.headers?.get?.('content-type') || '');
+  if (/json|xml|text\/plain/.test(ct)) throw new Error('XUAN 下载返回非文件内容：' + buf.toString('utf8').slice(0, 200));
+  return buf;
+}
+
+export async function interruptXuan(cfg) {
+  // XUAN 无公开 interrupt 端点；尽力而为（不阻断其他机器）。
+  try { await fetch(XUAN_API(cfg) + '/v1/h3/interrupt', { method: 'POST', signal: AbortSignal.timeout(3000) }); } catch {}
+}
+export function freeXuan() { return Promise.resolve(); }
+export async function checkXuan(cfg) {
+  try {
+    const j = await jget(XUAN_API(cfg) + '/v1/status', 5000);
+    return { ok: true, system: 'xuan', device: 'R9700 (xuan)', queue: j.queue_length ?? 0 };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
