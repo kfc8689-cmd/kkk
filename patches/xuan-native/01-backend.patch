@@ -1,0 +1,59 @@
+diff --git a/lib/core/backend.js b/lib/core/backend.js
+index 0ef1970..a211c53 100644
+--- a/lib/core/backend.js
++++ b/lib/core/backend.js
+@@ -1,20 +1,25 @@
+ import { generate, downloadOutput, uploadToInput, interrupt, freeComfy, checkComfyUI } from './comfyui.js';
+ import * as rh from './runninghub.js';
++import * as xuan from './xuan.js'; // [XUAN-PATCH] R9700 独立引擎后端（新增文件）
+ 
+ // —— 渲染后端分派层 ——
+ // 原生 ComfyUI 逻辑（comfyui.js）保持不变；这里按 cfg.comfyui.provider 分派：
+ //   native     → 走 comfyui.js（传 cfg.comfyui.baseUrl）
+ //   runninghub → 走 runninghub.js 标准 OpenAPI（用 cfg.comfyui.apiKey / tier）
++//   xuan       → [XUAN-PATCH] 走 xuan.js，R9700 独立 C++ 引擎（/v1/h3/* 协议）
+ const isRunningHub = (cfg) => cfg?.comfyui?.provider === 'runninghub';
++const isXuan = (cfg) => cfg?.comfyui?.provider === 'xuan'; // [XUAN-PATCH]
+ 
+ // 提交 + 等待完成，返回 { prompt_id, outputs, entry }（RunningHub 下 prompt_id = taskId）
+ export function generateTask(cfg, workflow, opts) {
++  if (isXuan(cfg)) return xuan.generateXuan(cfg, workflow, opts); // [XUAN-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubGenerate(cfg, workflow, opts);
+   return generate(cfg.comfyui.baseUrl, workflow, { ...opts, apiKey: cfg.comfyui.apiKey });
+ }
+ 
+ // 上传参考文件，返回「上传后的文件名」：native 返回传入 filename；runninghub 返回平台 fileName
+ export async function uploadTaskInput(cfg, localPath, filename) {
++  if (isXuan(cfg)) return xuan.uploadXuanInput(cfg, localPath, filename); // [XUAN-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubUpload(cfg, localPath);
+   const uploaded = await uploadToInput(cfg.comfyui.baseUrl, localPath, filename, cfg.comfyui.apiKey);
+   const name = uploaded?.name || filename;
+@@ -24,24 +29,28 @@ export async function uploadTaskInput(cfg, localPath, filename) {
+ 
+ // 下载产物，返回 Buffer
+ export async function downloadTaskOutput(cfg, out) {
++  if (isXuan(cfg)) return xuan.downloadXuanOutput(cfg, out); // [XUAN-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubDownload(out.fileUrl);
+   return downloadOutput(cfg.comfyui.baseUrl, out, cfg.comfyui.apiKey);
+ }
+ 
+ // 打断/取消任务：runninghub 需 taskId（无 taskId 时 no-op，由 generateTask 内部 isAborted 兜底）
+ export function interruptTask(cfg, taskId) {
++  if (isXuan(cfg)) return xuan.interruptXuan(cfg); // [XUAN-PATCH]
+   if (isRunningHub(cfg)) return taskId ? rh.runninghubCancel(cfg, taskId) : Promise.resolve();
+   return interrupt(cfg.comfyui.baseUrl, cfg.comfyui.apiKey);
+ }
+ 
+ // 释放显存：runninghub 云端无需（无 /free 端点）
+ export function freeBackend(cfg) {
++  if (isXuan(cfg)) return xuan.freeXuan(cfg); // [XUAN-PATCH]
+   if (isRunningHub(cfg)) return Promise.resolve();
+   return freeComfy(cfg.comfyui.baseUrl, cfg.comfyui.apiKey);
+ }
+ 
+ // 就绪检查
+ export function checkBackend(cfg) {
++  if (isXuan(cfg)) return xuan.checkXuan(cfg); // [XUAN-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubCheck(cfg);
+   return checkComfyUI(cfg.comfyui.baseUrl, cfg.comfyui.apiKey);
+ }
