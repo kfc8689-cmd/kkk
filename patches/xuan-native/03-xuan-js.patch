@@ -1,6 +1,6 @@
 diff --git a/lib/core/xuan.js b/lib/core/xuan.js
 new file mode 100644
-index 0000000..db44dc9
+index 0000000..b9e1c82
 --- /dev/null
 +++ b/lib/core/xuan.js
 @@ -0,0 +1,198 @@
@@ -196,7 +196,7 @@ index 0000000..db44dc9
 +export function freeXuan() { return Promise.resolve(); }
 +export async function checkXuan(cfg) {
 +  try {
-+    const j = await jget(XUAN_API(cfg) + '/v1/status', 5000);
++    const j = await jget(XUAN_API(cfg) + '/v1/h3/status', 5000);
 +    return { ok: true, system: 'xuan', device: 'R9700 (xuan)', queue: j.queue_length ?? 0 };
 +  } catch (e) {
 +    return { ok: false, error: e.message };
