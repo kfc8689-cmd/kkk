@@ -1,0 +1,24 @@
+--- a/config.json
++++ b/config.json
+@@ -97,6 +97,21 @@
+       "baseUrl": "http://192.168.1.241:8188",
+       "hardware": "amd",
+       "workflow": "minimax_h3_r2v_sol_amd9700"
++    },
++    {
++      "id": "amd9700-xuan",
++      "name": "9700 XUAN全镜（独立引擎·约8分钟）",
++      "provider": "xuan",
++      "baseUrl": "http://192.168.1.241:8191",
++      "hardware": "amd",
++      "workflow": "minimax_h3_r2v_sol_amd9700",
++      "xuan": {
++        "fileServerBase": "http://192.168.1.241:8191",
++        "inputDir": "/home/si/xuan_bridge/input",
++        "lora": "/home/si/comfy-wow/models/loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
++        "loraStrength": 1.0,
++        "gatewayBase": "http://192.168.1.241:8191"
++      }
+     }
+   ],
+   "llm": {
