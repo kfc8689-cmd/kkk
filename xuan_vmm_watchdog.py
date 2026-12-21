@@ -21,6 +21,7 @@ xuan_vmm_watchdog.py — XUAN 显存残留自动清理守护（9700 常驻）
 import os, sys, json, time, fcntl, subprocess, urllib.request
 
 STATUS_URL  = "http://127.0.0.1:8191/v1/h3/status"
+COMFY_URL   = "http://127.0.0.1:8188/queue"   # 8188 生产 ComfyUI 队列门控
 LOG         = "/home/si/xuan_vmm_watchdog.log"
 STATE       = "/home/si/xuan_vmm_watchdog.state"          # 存上次清理时的 completed 基线
 LOCK        = "/tmp/xuan_vmm_watchdog.lock"
@@ -112,6 +113,16 @@ def restart_server():
     log("警告：新服务未在等待期内就绪，请人工检查")
 
 
+def comfy_busy():
+    """8188 生产 ComfyUI 是否正在跑/排队；读不到时按保守策略视为忙，避免误重启。"""
+    try:
+        with urllib.request.urlopen(COMFY_URL, timeout=5) as r:
+            d = json.loads(r.read())
+        return bool(d.get("queue_running") or d.get("queue_pending")), "ok"
+    except Exception as e:
+        return True, f"查询失败({e})"
+
+
 def check_once(baseline):
     """返回 (是否触发清理, 原因, 新的baseline, 状态摘要)"""
     s = get_status()
@@ -119,10 +130,15 @@ def check_once(baseline):
     q = s.get("queue_length", 0)
     running = s.get("running_job_id")
     completed = s.get("completed_jobs", 0)
+    busy8188, comfy_state = comfy_busy()
     idle = (q == 0 and not running)
     vram_mib = vram // (1024 * 1024)
-    summary = f"vram={vram_mib}MiB queue={q} running={running} completed={completed} idle={idle}"
+    summary = (f"vram={vram_mib}MiB queue={q} running={running} completed={completed} "
+               f"idle={idle} comfy8188={'BUSY' if busy8188 else 'idle'}({comfy_state})")
 
+    # 8188 正在渲染时整机显存会飙到 28G+，此时重启 XUAN 会干扰生产，必须跳过
+    if busy8188:
+        return False, None, baseline, summary
     if not idle:
         return False, None, baseline, summary
     if vram_mib > VRAM_THRESHOLD_MIB:
