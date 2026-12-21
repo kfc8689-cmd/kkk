@@ -1,0 +1,14 @@
+diff --git a/lib/agent/tools.js b/lib/agent/tools.js
+--- a/lib/agent/tools.js
++++ b/lib/agent/tools.js
+@@ -118,7 +118,10 @@ export const IMAGE_ASSET_CATEGORIES = ['character', 'scene', 'prop', 'other'];
+   const pool = Array.isArray(cfg.machines) ? cfg.machines : [];
+   const m = machine ? pool.find((x) => x && x.id === machine) : null;
+   if (m) {
+     cfg.comfyui = { ...cfg.comfyui, provider: m.provider || 'native', baseUrl: m.baseUrl || cfg.comfyui.baseUrl };
++    // [XUAN-PATCH] 把机器池条目里的 xuan 专属配置带进 cfg.xuan，供 xuan.js 读取
++    // （gatewayBase/inputDir/lora/loraStrength）。不写磁盘，只改本任务的内存 cfg。
++    if (m.xuan) cfg.xuan = { ...(cfg.xuan || {}), ...m.xuan };
+     if (m.hardware) cfg.hardware = { ...cfg.hardware, mode: m.hardware };
+     // 每台机器可指定推荐工作流（如 9700 必须用去 SageAttention 的 AMD 版，否则报错）
+     // 必须覆盖所有视频模式槽位：getR2vSpecForResolution 会按 mode 走 reference/i2v/t2v/first_last
