@@ -1,0 +1,737 @@
+{
+  "id": "e8f30439-267f-45de-b260-db0d114b2c85",
+  "revision": 0,
+  "last_node_id": 69,
+  "last_link_id": 100,
+  "nodes": [
+    {
+      "id": 50,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        2045.8436527957963,
+        1032.2873628602792
+      ],
+      "size": [
+        761.559493889566,
+        599.8723932584546
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            87
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "电影级写实实景，8K，金属光泽。主体清晰，背景虚化，无文字无水印。\n\n构图与镜头：半身定妆照，取景头顶到腰胯，平视正面，人物居中略偏右，只有她一人。中长焦85mm，与双眼齐平，占高85%，脸宽不过画幅五分之一。\n\n光线：室内暖金侧逆光自右后方来，右半脸缘一道暖金轮廓光。面部由正面补光照亮，左半受光，右半入柔影。\n\n主体：二十二岁唐代女子，清冷。窄鹅蛋脸，脸长是脸宽1.4倍，下颌自耳下收窄，鼻梁高挺。皮肤如凝脂，肤面平整，颊侧淡血色，半哑光。双眼各一枚小圆眼神光在瞳孔外上方。眉极淡，浅朱薄唇。微微抬眼，目光清亮，双手垂侧。\n\n头部：乌发盘成高耸的惊鹄髻，髻顶向上带一笔利落弧线，髻面看得见一缕一缕的梳理走向。髻侧斜插一支长素银簪，簪身长过常规一截，斜挑向上，簪头微露，是全头最醒目的一件。鬓边只一缕短碎收在耳后。头顶只有乌黑发髻与素银簪，不戴任何帽巾。\n\n服装与配色：主色饱满浓郁的石青，下装月白，中间层藕荷，胸下裙腰上一道朱砂绦为唯一亮色。唐代武德年间齐胸襦裙，右衽交领，A字廓形，裙腰高束在胸下、胸廓下缘，压住上襦。月白中衣，领缘与袖口各露一道白边。石青细绢窄袖襦衫，绢面有温润光泽，衣襟两片交叠成y字形，各缘一道月白白边，下摆收入裙腰内。藕荷薄纱半臂，半透有光，对襟短袖及裙腰，袖筒到肘下，小臂由石青袖包到腕，手臂从肩到腕全程有袖。月白细绢齐胸长裙，裙腰束在胸廓下缘，下缘出画。胸下裙腰上束朱砂素绢绦，绦面金线连珠纹闪微光，结打右侧，绦尾垂右髋，缀素玉佩，为唯一一处金色。腕间米白绷带绕三圈。"
+      ],
+      "widgets_values_named": {
+        "value": "电影级写实实景，8K，金属光泽。主体清晰，背景虚化，无文字无水印。\n\n构图与镜头：半身定妆照，取景头顶到腰胯，平视正面，人物居中略偏右，只有她一人。中长焦85mm，与双眼齐平，占高85%，脸宽不过画幅五分之一。\n\n光线：室内暖金侧逆光自右后方来，右半脸缘一道暖金轮廓光。面部由正面补光照亮，左半受光，右半入柔影。\n\n主体：二十二岁唐代女子，清冷。窄鹅蛋脸，脸长是脸宽1.4倍，下颌自耳下收窄，鼻梁高挺。皮肤如凝脂，肤面平整，颊侧淡血色，半哑光。双眼各一枚小圆眼神光在瞳孔外上方。眉极淡，浅朱薄唇。微微抬眼，目光清亮，双手垂侧。\n\n头部：乌发盘成高耸的惊鹄髻，髻顶向上带一笔利落弧线，髻面看得见一缕一缕的梳理走向。髻侧斜插一支长素银簪，簪身长过常规一截，斜挑向上，簪头微露，是全头最醒目的一件。鬓边只一缕短碎收在耳后。头顶只有乌黑发髻与素银簪，不戴任何帽巾。\n\n服装与配色：主色饱满浓郁的石青，下装月白，中间层藕荷，胸下裙腰上一道朱砂绦为唯一亮色。唐代武德年间齐胸襦裙，右衽交领，A字廓形，裙腰高束在胸下、胸廓下缘，压住上襦。月白中衣，领缘与袖口各露一道白边。石青细绢窄袖襦衫，绢面有温润光泽，衣襟两片交叠成y字形，各缘一道月白白边，下摆收入裙腰内。藕荷薄纱半臂，半透有光，对襟短袖及裙腰，袖筒到肘下，小臂由石青袖包到腕，手臂从肩到腕全程有袖。月白细绢齐胸长裙，裙腰束在胸廓下缘，下缘出画。胸下裙腰上束朱砂素绢绦，绦面金线连珠纹闪微光，结打右侧，绦尾垂右髋，缀素玉佩，为唯一一处金色。腕间米白绷带绕三圈。"
+      }
+    },
+    {
+      "id": 51,
+      "type": "UNETLoader",
+      "pos": [
+        2848.582399414385,
+        1030.2395476790189
+      ],
+      "size": [
+        413.58670967576927,
+        118.03282829032491
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            89
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "moss_image_base_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
+      },
+      "widgets_values": [
+        "_moss\\moss_image_sft_int8_convrot.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "_moss\\moss_image_sft_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 52,
+      "type": "CLIPLoader",
+      "pos": [
+        2849.4691544273646,
+        1201.9605106505535
+      ],
+      "size": [
+        409.3317898003602,
+        119.65766773271389
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            86,
+            88
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_w4a8_gptq.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
+      },
+      "widgets_values": [
+        "qwen3.5_9b_int8_convrot.safetensors",
+        "moss_image",
+        "default"
+      ],
+      "widgets_values_named": {
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "default"
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 53,
+      "type": "VAELoader",
+      "pos": [
+        2857.651127979946,
+        1375.8638518646155
+      ],
+      "size": [
+        399.7256673754341,
+        73.5615801366398
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            98
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "widgets_values": [
+        "flux2-vae.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "flux2-vae.safetensors"
+      },
+      "color": "#323",
+      "bgcolor": "#535"
+    },
+    {
+      "id": 54,
+      "type": "CLIPTextEncode",
+      "pos": [
+        3656.9611596403224,
+        1017.1436788424401
+      ],
+      "size": [
+        349.9722933511157,
+        131.3148120674274
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 86
+        },
+        {
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": 87
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            94
+          ]
+        }
+      ],
+      "title": "Positive Prompt",
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "Editorial studio photograph of a model in a structured ivory wool coat standing against a seamless warm grey backdrop, single softbox from the left carving sculpted shadows, 85mm lens, muted cream and charcoal palette, subtle film grain"
+      ],
+      "widgets_values_named": {
+        "text": "Editorial studio photograph of a model in a structured ivory wool coat standing against a seamless warm grey backdrop, single softbox from the left carving sculpted shadows, 85mm lens, muted cream and charcoal palette, subtle film grain"
+      },
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 55,
+      "type": "CLIPTextEncode",
+      "pos": [
+        3658.540373442556,
+        1194.0077793331861
+      ],
+      "size": [
+        346.95818485447353,
+        131.67249176734936
+      ],
+      "flags": {
+        "collapsed": false
+      },
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 88
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            95
+          ]
+        }
+      ],
+      "title": "Negative Prompt (empty = reference default)",
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        " worst quality, bad anatomy, watermark, jpeg artifact"
+      ],
+      "widgets_values_named": {
+        "text": " worst quality, bad anatomy, watermark, jpeg artifact"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 56,
+      "type": "ResolutionSelector",
+      "pos": [
+        2852.368094928896,
+        1501.0833347970515
+      ],
+      "size": [
+        400.9237544355883,
+        150
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "showAdvanced": true,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "links": [
+            90
+          ]
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": [
+            91
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ResolutionSelector"
+      },
+      "widgets_values": [
+        "9:16 (Portrait Widescreen)",
+        2,
+        16
+      ],
+      "widgets_values_named": {
+        "aspect_ratio": "9:16 (Portrait Widescreen)",
+        "megapixels": 2,
+        "multiple": 16
+      }
+    },
+    {
+      "id": 57,
+      "type": "TESpeedMoss",
+      "pos": [
+        3318.9620173012727,
+        1023.9508331107689
+      ],
+      "size": [
+        277.53125,
+        246
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 89
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": [
+            100
+          ]
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TESpeedMoss"
+      },
+      "widgets_values": [
+        "default",
+        "te_predictor 2",
+        0.12,
+        0.2,
+        0.8,
+        0.06,
+        false,
+        false
+      ],
+      "widgets_values_named": {
+        "attention": "default",
+        "step_cache": "te_predictor 2",
+        "reuse_threshold": 0.12,
+        "start_percent": 0.2,
+        "end_percent": 0.8,
+        "predictor_error_limit": 0.06,
+        "uncond_cache": false,
+        "verbose": false
+      }
+    },
+    {
+      "id": 58,
+      "type": "EmptyFlux2LatentImage",
+      "pos": [
+        3668.3823125726794,
+        1371.522074137505
+      ],
+      "size": [
+        334.4689561126429,
+        116.04461816363323
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": 90
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": 91
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            96
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptyFlux2LatentImage"
+      },
+      "widgets_values": [
+        1024,
+        1024,
+        1
+      ],
+      "widgets_values_named": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      },
+      "color": "#323",
+      "bgcolor": "#535"
+    },
+    {
+      "id": 60,
+      "type": "KSampler",
+      "pos": [
+        4055.012561524743,
+        1021.1293675163703
+      ],
+      "size": [
+        293.9555335870609,
+        614.7010429941574
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 100
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 94
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 95
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 96
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            97
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        373451252922280,
+        "randomize",
+        50,
+        3.5,
+        "euler",
+        "simple",
+        1
+      ],
+      "widgets_values_named": {
+        "seed": 373451252922280,
+        "control_after_generate": "randomize",
+        "steps": 50,
+        "cfg": 3.5,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1
+      }
+    },
+    {
+      "id": 61,
+      "type": "VAEDecode",
+      "pos": [
+        3669.542560540674,
+        1533.0487426212364
+      ],
+      "size": [
+        332.84174875386543,
+        112.94491524478758
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 97
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 98
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            99
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      }
+    },
+    {
+      "id": 62,
+      "type": "SaveImage",
+      "pos": [
+        4325.354798315249,
+        958.180376276764
+      ],
+      "size": [
+        966.5075684126837,
+        871.540671401515
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 99
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "moss_image_t2i_base"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "moss_image_t2i_base"
+      }
+    },
+    {
+      "id": 63,
+      "type": "Note",
+      "pos": [
+        2858.7828594272955,
+        1707.8653197051863
+      ],
+      "size": [
+        394.4437945072307,
+        115.39067604291995
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "推荐使用 50步/cfg3.5\n         分辨率 2.0\n         采样器euler\n\n节点上的step_cache默认用te_predictor 2,更快. te_predictor稍慢,但多文字稳一些, 人像,风景,少量文字都用 2"
+      ],
+      "widgets_values_named": {
+        "text": "推荐使用 50步/cfg3.5\n         分辨率 2.0\n         采样器euler\n\n节点上的step_cache默认用te_predictor 2,更快. te_predictor稍慢,但多文字稳一些, 人像,风景,少量文字都用 2"
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    }
+  ],
+  "links": [
+    [
+      86,
+      52,
+      0,
+      54,
+      0,
+      "CLIP"
+    ],
+    [
+      87,
+      50,
+      0,
+      54,
+      1,
+      "STRING"
+    ],
+    [
+      88,
+      52,
+      0,
+      55,
+      0,
+      "CLIP"
+    ],
+    [
+      89,
+      51,
+      0,
+      57,
+      0,
+      "MODEL"
+    ],
+    [
+      90,
+      56,
+      0,
+      58,
+      0,
+      "INT"
+    ],
+    [
+      91,
+      56,
+      1,
+      58,
+      1,
+      "INT"
+    ],
+    [
+      94,
+      54,
+      0,
+      60,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      95,
+      55,
+      0,
+      60,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      96,
+      58,
+      0,
+      60,
+      3,
+      "LATENT"
+    ],
+    [
+      97,
+      60,
+      0,
+      61,
+      0,
+      "LATENT"
+    ],
+    [
+      98,
+      53,
+      0,
+      61,
+      1,
+      "VAE"
+    ],
+    [
+      99,
+      61,
+      0,
+      62,
+      0,
+      "IMAGE"
+    ],
+    [
+      100,
+      57,
+      0,
+      60,
+      0,
+      "MODEL"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "frontendVersion": "1.55.18",
+    "ds": {
+      "scale": 0.9698929276178652,
+      "offset": [
+        -1910.2665393140344,
+        -666.7481241515541
+      ]
+    },
+    "VHS_latentpreview": false,
+    "VHS_latentpreviewrate": 0,
+    "VHS_MetadataImage": true,
+    "VHS_KeepIntermediate": true
+  },
+  "version": 0.4
+}
