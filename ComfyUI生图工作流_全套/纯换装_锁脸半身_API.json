@@ -1,0 +1,347 @@
+{
+ "158": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler"
+  }
+ },
+ "160": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "flux2-vae.safetensors"
+  }
+ },
+ "164": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "159",
+    0
+   ],
+   "vae": [
+    "160",
+    0
+   ]
+  }
+ },
+ "168": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "upscale_method": "nearest-exact",
+   "megapixels": 1,
+   "resolution_steps": 1,
+   "image": [
+    "154",
+    0
+   ]
+  }
+ },
+ "170": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 255738788092470
+  }
+ },
+ "171": {
+  "class_type": "CFGGuider",
+  "inputs": {
+   "cfg": 1,
+   "model": [
+    "173",
+    0
+   ],
+   "positive": [
+    "178",
+    0
+   ],
+   "negative": [
+    "176",
+    0
+   ]
+  }
+ },
+ "172": {
+  "class_type": "Flux2Scheduler",
+  "inputs": {
+   "steps": 4,
+   "width": [
+    "166",
+    0
+   ],
+   "height": [
+    "166",
+    1
+   ]
+  }
+ },
+ "154": {
+  "class_type": "AIO_Preprocessor",
+  "inputs": {
+   "preprocessor": "DWPreprocessor",
+   "resolution": 512,
+   "image": [
+    "119",
+    0
+   ]
+  }
+ },
+ "156": {
+  "class_type": "ImageConcatMulti",
+  "inputs": {
+   "inputcount": 2,
+   "direction": "down",
+   "match_image_size": true,
+   "image_1": [
+    "119",
+    0
+   ],
+   "image_2": [
+    "81",
+    0
+   ]
+  }
+ },
+ "119": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "顾雨柔_全身_源图.png"
+  }
+ },
+ "81": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "image1_顾雨柔身份.png"
+  }
+ },
+ "150": {
+  "class_type": "ImageConcatMulti",
+  "inputs": {
+   "inputcount": 2,
+   "direction": "down",
+   "match_image_size": true,
+   "image_1": [
+    "154",
+    0
+   ],
+   "image_2": [
+    "81",
+    0
+   ]
+  }
+ },
+ "169": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "upscale_method": "nearest-exact",
+   "megapixels": 1,
+   "resolution_steps": 1,
+   "image": [
+    "81",
+    0
+   ]
+  }
+ },
+ "166": {
+  "class_type": "GetImageSize",
+  "inputs": {
+   "image": [
+    "168",
+    0
+   ]
+  }
+ },
+ "180": {
+  "class_type": "VAEEncode",
+  "inputs": {
+   "pixels": [
+    "168",
+    0
+   ],
+   "vae": [
+    "160",
+    0
+   ]
+  }
+ },
+ "174": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "flux-2-klein-9b.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "175": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen_3_8b.safetensors",
+   "type": "flux2",
+   "device": "default"
+  }
+ },
+ "173": {
+  "class_type": "LoraLoaderModelOnly",
+  "inputs": {
+   "lora_name": "refcontrol_v2_poses.safetensors",
+   "strength_model": 1,
+   "model": [
+    "174",
+    0
+   ]
+  }
+ },
+ "159": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "170",
+    0
+   ],
+   "guider": [
+    "171",
+    0
+   ],
+   "sampler": [
+    "158",
+    0
+   ],
+   "sigmas": [
+    "172",
+    0
+   ],
+   "latent_image": [
+    "161",
+    0
+   ]
+  }
+ },
+ "165": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": [
+    "906",
+    0
+   ],
+   "clip": [
+    "175",
+    0
+   ]
+  }
+ },
+ "176": {
+  "class_type": "ReferenceLatent",
+  "inputs": {
+   "conditioning": [
+    "179",
+    0
+   ],
+   "latent": [
+    "177",
+    0
+   ]
+  }
+ },
+ "177": {
+  "class_type": "VAEEncode",
+  "inputs": {
+   "pixels": [
+    "169",
+    0
+   ],
+   "vae": [
+    "160",
+    0
+   ]
+  }
+ },
+ "181": {
+  "class_type": "ReferenceLatent",
+  "inputs": {
+   "conditioning": [
+    "165",
+    0
+   ],
+   "latent": [
+    "180",
+    0
+   ]
+  }
+ },
+ "178": {
+  "class_type": "ReferenceLatent",
+  "inputs": {
+   "conditioning": [
+    "181",
+    0
+   ],
+   "latent": [
+    "177",
+    0
+   ]
+  }
+ },
+ "179": {
+  "class_type": "ReferenceLatent",
+  "inputs": {
+   "conditioning": [
+    "182",
+    0
+   ],
+   "latent": [
+    "180",
+    0
+   ]
+  }
+ },
+ "182": {
+  "class_type": "ConditioningZeroOut",
+  "inputs": {
+   "conditioning": [
+    "165",
+    0
+   ]
+  }
+ },
+ "161": {
+  "class_type": "EmptyFlux2LatentImage",
+  "inputs": {
+   "batch_size": 1,
+   "width": [
+    "166",
+    0
+   ],
+   "height": [
+    "166",
+    1
+   ]
+  }
+ },
+ "13": {
+  "class_type": "ResolutionSelector",
+  "inputs": {
+   "aspect_ratio": "9:16 (Portrait Widescreen)",
+   "megapixels": 2.2,
+   "multiple": 8
+  }
+ },
+ "900": {
+  "class_type": "AUSBOSS_NODES_SaveImage",
+  "inputs": {
+   "images": [
+    "164",
+    0
+   ],
+   "filename_prefix": "锁脸半身",
+   "format": "png",
+   "save_metadata": true,
+   "on_existing": "overwrite",
+   "output_dir": "",
+   "preview": true
+  }
+ },
+ "906": {
+  "class_type": "Primitive string multiline [Crystools]",
+  "inputs": {
+   "string": "wear the outfit from the source image, keep the exact same face and hairstyle from the identity image, neutral clean gray studio background, half-body portrait, photorealistic"
+  }
+ }
+}
