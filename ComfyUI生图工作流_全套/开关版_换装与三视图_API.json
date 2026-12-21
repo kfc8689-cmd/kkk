@@ -1,0 +1,547 @@
+{
+  "158": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "160": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    }
+  },
+  "164": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "159",
+        0
+      ],
+      "vae": [
+        "160",
+        0
+      ]
+    }
+  },
+  "168": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "upscale_method": "nearest-exact",
+      "megapixels": 1,
+      "resolution_steps": 1,
+      "image": [
+        "154",
+        0
+      ]
+    }
+  },
+  "170": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 255738788092470
+    }
+  },
+  "171": {
+    "class_type": "CFGGuider",
+    "inputs": {
+      "cfg": 1,
+      "model": [
+        "173",
+        0
+      ],
+      "positive": [
+        "178",
+        0
+      ],
+      "negative": [
+        "176",
+        0
+      ]
+    }
+  },
+  "172": {
+    "class_type": "Flux2Scheduler",
+    "inputs": {
+      "steps": 4,
+      "width": [
+        "166",
+        0
+      ],
+      "height": [
+        "166",
+        1
+      ]
+    }
+  },
+  "154": {
+    "class_type": "AIO_Preprocessor",
+    "inputs": {
+      "preprocessor": "DWPreprocessor",
+      "resolution": 512,
+      "image": [
+        "119",
+        0
+      ]
+    }
+  },
+  "151": {
+    "class_type": "ImageConcatMulti",
+    "inputs": {
+      "inputcount": 2,
+      "direction": "right",
+      "match_image_size": true,
+      "image_1": [
+        "150",
+        0
+      ],
+      "image_2": [
+        "164",
+        0
+      ]
+    }
+  },
+  "156": {
+    "class_type": "ImageConcatMulti",
+    "inputs": {
+      "inputcount": 2,
+      "direction": "down",
+      "match_image_size": true,
+      "image_1": [
+        "119",
+        0
+      ],
+      "image_2": [
+        "81",
+        0
+      ]
+    }
+  },
+  "155": {
+    "class_type": "ImageConcatMulti",
+    "inputs": {
+      "inputcount": 2,
+      "direction": "right",
+      "match_image_size": true,
+      "image_1": [
+        "156",
+        0
+      ],
+      "image_2": [
+        "164",
+        0
+      ]
+    }
+  },
+  "119": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "顾雨柔_全身_源图.png"
+    }
+  },
+  "81": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "image1_顾雨柔身份.png"
+    }
+  },
+  "150": {
+    "class_type": "ImageConcatMulti",
+    "inputs": {
+      "inputcount": 2,
+      "direction": "down",
+      "match_image_size": true,
+      "image_1": [
+        "154",
+        0
+      ],
+      "image_2": [
+        "81",
+        0
+      ]
+    }
+  },
+  "169": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "upscale_method": "nearest-exact",
+      "megapixels": 1,
+      "resolution_steps": 1,
+      "image": [
+        "81",
+        0
+      ]
+    }
+  },
+  "166": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "168",
+        0
+      ]
+    }
+  },
+  "180": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "168",
+        0
+      ],
+      "vae": [
+        "160",
+        0
+      ]
+    }
+  },
+  "174": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "flux-2-klein-9b.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "175": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_8b.safetensors",
+      "type": "flux2",
+      "device": "default"
+    }
+  },
+  "173": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "lora_name": "refcontrol_v2_poses.safetensors",
+      "strength_model": 1,
+      "model": [
+        "174",
+        0
+      ]
+    }
+  },
+  "159": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "170",
+        0
+      ],
+      "guider": [
+        "171",
+        0
+      ],
+      "sampler": [
+        "158",
+        0
+      ],
+      "sigmas": [
+        "172",
+        0
+      ],
+      "latent_image": [
+        "161",
+        0
+      ]
+    }
+  },
+  "165": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": [
+        "906",
+        0
+      ],
+      "clip": [
+        "175",
+        0
+      ]
+    }
+  },
+  "176": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "179",
+        0
+      ],
+      "latent": [
+        "177",
+        0
+      ]
+    }
+  },
+  "177": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "169",
+        0
+      ],
+      "vae": [
+        "160",
+        0
+      ]
+    }
+  },
+  "181": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "165",
+        0
+      ],
+      "latent": [
+        "180",
+        0
+      ]
+    }
+  },
+  "178": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "181",
+        0
+      ],
+      "latent": [
+        "177",
+        0
+      ]
+    }
+  },
+  "179": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": [
+        "182",
+        0
+      ],
+      "latent": [
+        "180",
+        0
+      ]
+    }
+  },
+  "182": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "165",
+        0
+      ]
+    }
+  },
+  "161": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "batch_size": 1,
+      "width": [
+        "166",
+        0
+      ],
+      "height": [
+        "166",
+        1
+      ]
+    }
+  },
+  "13": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "16:9 (Widescreen)",
+      "megapixels": 2.2,
+      "multiple": 8
+    }
+  },
+  "471": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "type": "qwen_image"
+    }
+  },
+  "473": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "batch_size": 1,
+      "width": [
+        "13",
+        0
+      ],
+      "height": [
+        "13",
+        1
+      ]
+    }
+  },
+  "472": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+    }
+  },
+  "469": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "qwen_image_2.1_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "494": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "lora_name": "QI2.1_AnyAngle.safetensors",
+      "strength_model": 0.6000000000000001,
+      "model": [
+        "469",
+        0
+      ]
+    }
+  },
+  "489": {
+    "class_type": "TextEncodeQwenImage21",
+    "inputs": {
+      "prompt": [
+        "907",
+        0
+      ],
+      "negative_prompt": "",
+      "resolution": 2048,
+      "clip": [
+        "471",
+        0
+      ],
+      "images.image_1": [
+        "487",
+        0
+      ],
+      "images.image_2": [
+        "491",
+        0
+      ],
+      "vae": [
+        "472",
+        0
+      ]
+    }
+  },
+  "475": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 250951929401430,
+      "steps": 25,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": [
+        "494",
+        0
+      ],
+      "positive": [
+        "489",
+        0
+      ],
+      "negative": [
+        "489",
+        1
+      ],
+      "latent_image": [
+        "473",
+        0
+      ]
+    }
+  },
+  "487": {
+    "class_type": "LoadImageOutput",
+    "inputs": {
+      "image": "身份_顾雨柔_换装结果.png [output]"
+    }
+  },
+  "474": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "475",
+        0
+      ],
+      "vae": [
+        "472",
+        0
+      ]
+    }
+  },
+  "491": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "站位模板_官方人偶四视图.jpg"
+    }
+  },
+  "901": {
+    "class_type": "Primitive boolean [Crystools]",
+    "inputs": {
+      "boolean": true
+    }
+  },
+  "902": {
+    "class_type": "Switch image [Crystools]",
+    "inputs": {
+      "on_true": [
+        "474",
+        0
+      ],
+      "on_false": [
+        "164",
+        0
+      ],
+      "boolean": [
+        "901",
+        0
+      ]
+    }
+  },
+  "904": {
+    "class_type": "Switch string [Crystools]",
+    "inputs": {
+      "on_true": "顾雨柔_大头三视图.png",
+      "on_false": "身份_顾雨柔_换装结果.png",
+      "boolean": [
+        "901",
+        0
+      ]
+    }
+  },
+  "900": {
+    "class_type": "AUSBOSS_NODES_SaveImage",
+    "inputs": {
+      "images": [
+        "902",
+        0
+      ],
+      "filename_prefix": "unused",
+      "format": "png",
+      "save_metadata": true,
+      "exact_name": [
+        "904",
+        0
+      ],
+      "on_existing": "overwrite",
+      "output_dir": "",
+      "preview": true
+    }
+  },
+  "906": {
+    "class_type": "Primitive string multiline [Crystools]",
+    "inputs": {
+      "string": "apply pose from image 1 with reference from image 2, the person wears a charcoal-black silk blouse and matching high-waisted silk trousers, keep the exact same face and hairstyle"
+    }
+  },
+  "907": {
+    "class_type": "Primitive string multiline [Crystools]",
+    "inputs": {
+      "string": "Use <image1> as the reference for the character’s identity, face, hairstyle, clothing, and accessories. Follow <image2> strictly as the template for the four-column layout, poses, and crops. The far-left panel must be a noticeably enlarged, front-facing head close-up: the head is upright, both eyes look directly at the camera, the entire hairstyle remains visible at the top, and the image is cropped at the upper chest. The face and hair occupy most of this panel; the waist, skirt, hands, and legs are outside the crop. The second panel must show a standing full-body front view, with the face and torso facing the camera, arms resting naturally, and both feet fully visible. The third panel shows a standard full-body side view facing the right edge of the frame. The fourth panel shows a standing full-body back view. Match the position, direction, figure scale, pose, and foot baseline of each corresponding panel in <image2>. The second panel must not become a side view or a half-body view, and the third panel must not be replaced by an additional side view facing the opposite direction. All four panels show the same person from <image1> with consistent identity and clothing details. Take only the poses and composition from <image2>, not the mannequin’s appearance. Plain white studio background, soft even lighting, no text or additional people."
+    }
+  }
+}
