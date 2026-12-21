@@ -190,7 +190,7 @@ export async function interruptXuan(cfg) {
 export function freeXuan() { return Promise.resolve(); }
 export async function checkXuan(cfg) {
   try {
-    const j = await jget(XUAN_API(cfg) + '/v1/status', 5000);
+    const j = await jget(XUAN_API(cfg) + '/v1/h3/status', 5000);
     return { ok: true, system: 'xuan', device: 'R9700 (xuan)', queue: j.queue_length ?? 0 };
   } catch (e) {
     return { ok: false, error: e.message };
