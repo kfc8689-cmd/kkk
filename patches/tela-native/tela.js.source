@@ -1,0 +1,221 @@
+// tela-rocm 独立引擎后端（R9700）。
+// 与 backend.js 的 native/runninghub/xuan 并列，作为第四种渲染后端。
+//
+// 为什么需要它：tela-rocm 是社区给 AMD ROCm 移植的 tela 引擎（sfumato-ai/tela 的 ROCm 版），
+// 不是 ComfyUI，不支持 /prompt 协议；9700 上由 tela_server.py(8192) 适配成极简 HTTP：
+//   /upload、/v1/tela/submit、/v1/tela/jobs/<id>、/v1/tela/status、/v1/tela/interrupt、/view
+// 本模块把 4600 的 ComfyUI 工作流翻译成 tela 提交参数，轮询并下载产物，
+// 对外暴露与 comfyui.js / xuan.js 一致的函数签名，供 backend.js 分派。
+//
+// 本文件为纯新增文件，原作者更新 4600 时不会被覆盖 —— 补丁见 patches/tela-native/。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const norm = (u) => String(u || '').replace(/\/+$/, '');
+
+// —— 配置 ——
+// 9700 上 tela_server.py 监听 8192；machine.baseUrl 即网关地址。
+const TELA_API = (cfg) => norm(cfg?.tela?.gatewayBase || cfg?.comfyui?.baseUrl || 'http://192.168.1.241:8192');
+const FILE_SRV = (cfg) => norm(cfg?.tela?.gatewayBase || cfg?.tela?.fileServerBase || 'http://192.168.1.241:8192');
+const INPUT_DIR = (cfg) => cfg?.tela?.inputDir || '/home/si/xuan_bridge/input';
+// tela-rocm 固定用实测通过的模型组合（int8 剪枝主模型 + int8_convrot 文本编码器）
+const CHECKPOINT = (cfg) => cfg?.tela?.checkpoint || 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors';
+const TEXT_ENCODER = (cfg) => cfg?.tela?.textEncoder || 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors';
+const LORA_FALLBACK = (cfg) => cfg?.tela?.lora || '/home/si/comfy-wow/models/loras/pika_h3_flex_ref2va_v1_bf16.safetensors';
+const LORA_STRENGTH_FALLBACK = (cfg) => Number(cfg?.tela?.loraStrength ?? 1.0);
+
+async function jget(url, timeoutMs = 15000) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  const txt = await res.text();
+  let body; try { body = JSON.parse(txt); } catch { body = txt; }
+  if (!res.ok) throw new Error(`TELA GET ${url} -> ${res.status}: ${String(txt).slice(0, 300)}`);
+  return body;
+}
+async function jpost(url, obj, timeoutMs = 60000) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(obj),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const txt = await res.text();
+  let body; try { body = JSON.parse(txt); } catch { body = txt; }
+  if (!res.ok) throw new Error(`TELA POST ${url} -> ${res.status}: ${String(txt).slice(0, 500)}`);
+  return body;
+}
+
+// tela 要求帧数 = 17k+5（与 XUAN 一致）。4600 传 seconds（浮点，24fps 近似），取最接近的合法帧数。
+function framesFromSeconds(sec) {
+  const raw = Math.max(5, Math.round(Number(sec) * 24));
+  const k = Math.max(0, Math.round((raw - 5) / 17));
+  return 17 * k + 5;
+}
+
+// 从 ComfyUI 工作流提取 tela 提交参数（结构与 parseXuanWorkflow 对齐）。
+export function parseTelaWorkflow(wf, cfg) {
+  let easy = null, steps = 8, seed = null, filenamePrefix = 'tela_x', sampler = 'euler';
+  let loraName = null, loraStrength = LORA_STRENGTH_FALLBACK(cfg || {});
+  const loadImages = [];
+  for (const node of Object.values(wf || {})) {
+    if (!node || typeof node !== 'object') continue;
+    const ct = node.class_type || '';
+    const ip = node.inputs || {};
+    if (ct === 'MiniMaxH3Easy') easy = ip;
+    else if (ct === 'BasicScheduler' && ip.steps) steps = Number(ip.steps);
+    else if (ct === 'RandomNoise' && ip.noise_seed != null) seed = Number(ip.noise_seed);
+    else if (ct === 'LoadImage' && ip.image) loadImages.push(String(ip.image));
+    else if (ct === 'SaveVideo' && ip.filename_prefix) filenamePrefix = String(ip.filename_prefix);
+    else if (ct === 'KSamplerSelect' && ip.sampler_name) sampler = String(ip.sampler_name);
+    else if (ct === 'LoraLoaderModelOnly' && ip.lora_name) {
+      loraName = String(ip.lora_name);
+      if (ip.strength_model != null) loraStrength = Number(ip.strength_model);
+    }
+  }
+  if (!easy) throw new Error('工作流中未找到 MiniMaxH3Easy 节点，无法用 tela-rocm 渲染');
+
+  const prompt = easy.prompt || '';
+  const mode = easy.mode || 'reference';
+  let w = Number(easy.width) || 0, h = Number(easy.height) || 0;
+  const res = String(easy.resolution || '');
+  const ar = String(easy.aspect_ratio || '9:16').replace(/\s/g, '');
+  // 模板占位 1344x1344 或缺失时按分辨率档推导，与 ComfyUI 侧档位一致：
+  // 768P 竖屏=768x1376、480P 竖屏=480x864（横屏对调）。
+  if (w <= 0 || h <= 0 || (w === 1344 && h === 1344)) {
+    const is768 = res.startsWith('768');
+    const short = is768 ? 768 : 480;
+    const long = is768 ? 1376 : 864;
+    const vertical = /^\d+:\d+$/.test(ar) ? Number(ar.split(':')[0]) < Number(ar.split(':')[1]) : true;
+    w = vertical ? short : long;
+    h = vertical ? long : short;
+  }
+  const sec = easy.seconds ?? easy.length ?? 5;
+  const frames = easy.seconds != null ? framesFromSeconds(sec) : Number(sec);
+  if (seed == null) seed = 6558667723129539;
+
+  // 只保留 prompt 实际引用的 REF_N 张（ComfyUI 会挂道具图，多传会错位）。
+  const nums = [...String(prompt).matchAll(/__MINIMAX_H3_REF_(\d+)__/g)].map((m) => Number(m[1]));
+  const keep = nums.length ? Math.max(...nums) : loadImages.length;
+  const refImages = loadImages.slice(0, keep);
+
+  // LoRA：优先用工作流里挂的（如 9200 pika 1.0）；没有则用配置里的默认 pika。
+  if (!loraName) loraName = LORA_FALLBACK(cfg || {});
+
+  return {
+    prompt, mode, width: w, height: h, frames, steps, seed, sampler,
+    refImages, filenamePrefix,
+    loraName: path.basename(loraName),
+    loraStrength,
+  };
+}
+
+// —— 参考图上传：POST 到 9700 tela_server 的 /upload，返回文件名 ——
+export async function uploadTelaInput(cfg, localPath, filename) {
+  const buf = fs.readFileSync(localPath);
+  const form = new FormData();
+  form.append('image', new Blob([buf]), filename);
+  form.append('overwrite', 'true');
+  const res = await fetch(norm(FILE_SRV(cfg)) + '/upload', {
+    method: 'POST', body: form, signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error('TELA 上传参考图失败 ' + res.status + ': ' + (await res.text()).slice(0, 300));
+  const j = await res.json();
+  return j.name || filename;
+}
+
+// —— 提交 + 轮询 + 产物，返回 { prompt_id, outputs, entry } ——
+export async function generateTela(cfg, workflow, { timeoutMs = 30 * 60 * 1000, pollMs = 2000, onStatus, onSubmitted, isAborted } = {}) {
+  const p = parseTelaWorkflow(workflow, cfg);
+  const jobTag = crypto.randomUUID();
+  const outName = `${p.filenamePrefix.replace(/[^\w\-]/g, '_')}_tela_${jobTag.slice(0, 8)}.mp4`;
+
+  const refImages = p.refImages.map((name) => `${INPUT_DIR(cfg)}/${path.basename(name)}`);
+  const payload = {
+    prompt: p.prompt,
+    width: p.width, height: p.height,
+    frames: p.frames, steps: p.steps, seed: p.seed,
+    sampler: p.sampler,
+    ref_images: refImages,
+    lora: p.loraName ? `${p.loraName}:${p.loraStrength}:fold` : null,
+    checkpoint: CHECKPOINT(cfg),
+    text_encoder: TEXT_ENCODER(cfg),
+    cfg: 1.0,
+    shift: '12/3',
+    out_name: outName,
+  };
+  if (onStatus) onStatus({ kind: 'queued', prompt_id: jobTag });
+
+  let submitted = null, submitErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { submitted = await jpost(TELA_API(cfg) + '/v1/tela/submit', payload, 60_000); break; }
+    catch (e) {
+      submitErr = e;
+      const retryable = /fetch failed|ECONNREFUSED|ECONNRESET|socket hang up|-> 50[23]/i.test(e.message || '');
+      if (!retryable || attempt === 2) throw e;
+      await sleep(3000);
+    }
+  }
+  if (!submitted) throw submitErr;
+  const jobId = submitted.job_id || submitted.jobId || submitted.id;
+  if (!jobId) throw new Error('TELA submit 未返回 job_id: ' + JSON.stringify(submitted).slice(0, 300));
+  if (onSubmitted) onSubmitted(jobId);
+
+  const deadline = Date.now() + (Number(timeoutMs) > 0 ? timeoutMs : 60 * 60 * 1000);
+  let pollFails = 0;
+  while (Date.now() < deadline) {
+    if (isAborted && isAborted()) throw new Error('任务已停止');
+    let st;
+    try { st = await jget(TELA_API(cfg) + '/v1/tela/jobs/' + jobId, 15000); pollFails = 0; }
+    catch (e) {
+      pollFails++;
+      if (/-> 404\b/.test(e.message || '')) throw new Error('TELA 服务重启导致任务丢失，请续跑：' + e.message);
+      if (pollFails >= 20) throw new Error('连续 40 秒无法查询 TELA 任务状态，已中止等待（服务可能已重启）：' + e.message);
+      await sleep(pollMs); continue;
+    }
+    const status = String(st.status || '').toLowerCase();
+    if (status === 'done') {
+      const mp4 = st.output_path;
+      if (!mp4) throw new Error('TELA 渲染完成但未返回成片路径');
+      const outItem = {
+        kind: 'videos',
+        filename: mp4,               // 绝对路径，downloadTelaOutput 直接用
+        subfolder: '', type: 'tela',
+        format: 'mp4', job_id: jobId,
+      };
+      return { prompt_id: jobId, outputs: [outItem], entry: { outputs: { tela: { videos: [outItem] } }, job: st } };
+    }
+    if (status === 'error' || status === 'failed' || status === 'cancelled') {
+      throw new Error('TELA 渲染失败: ' + (st.error || JSON.stringify(st).slice(0, 500)));
+    }
+    if (onStatus) onStatus({ kind: 'progress', value: st.detail || status, max: 'done', node: 'tela' });
+    await sleep(pollMs);
+  }
+  throw new Error('TELA 渲染超时（' + Math.round(timeoutMs / 60000) + ' 分钟），job_id=' + jobId);
+}
+
+// —— 下载成片：走 9700 tela_server 的 /view?file=<绝对路径> ——
+export async function downloadTelaOutput(cfg, out) {
+  const url = new URL(norm(FILE_SRV(cfg)) + '/view');
+  url.searchParams.set('file', out.filename);
+  const res = await fetch(url, { signal: AbortSignal.timeout(5 * 60_000) });
+  if (!res.ok) throw new Error('TELA 下载成片失败 ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const buf = Buffer.from(await res.arrayBuffer());
+  const ct = String(res.headers?.get?.('content-type') || '');
+  if (/json|xml|text\/plain/.test(ct)) throw new Error('TELA 下载返回非文件内容：' + buf.toString('utf8').slice(0, 200));
+  return buf;
+}
+
+export async function interruptTela(cfg) {
+  try { await fetch(TELA_API(cfg) + '/v1/tela/interrupt', { method: 'POST', signal: AbortSignal.timeout(3000) }); } catch {}
+}
+export function freeTela() { return Promise.resolve(); }
+export async function checkTela(cfg) {
+  try {
+    const j = await jget(TELA_API(cfg) + '/v1/tela/status', 5000);
+    return { ok: true, system: 'tela', device: 'R9700 (tela-rocm)', queue: j.queue_length ?? 0 };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
