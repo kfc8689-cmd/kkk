@@ -1,0 +1,201 @@
+--- a/lib/core/backend.js
++++ b/lib/core/backend.js
+@@ -1,18 +1,22 @@
+ import { generate, downloadOutput, uploadToInput, interrupt, freeComfy, checkComfyUI } from './comfyui.js';
+ import * as rh from './runninghub.js';
+ import * as xuan from './xuan.js'; // [XUAN-PATCH] R9700 独立引擎后端（新增文件）
++import * as tela from './tela.js'; // [TELA-PATCH] R9700 tela-rocm 独立引擎后端（新增文件）
+ 
+ // —— 渲染后端分派层 ——
+ // 原生 ComfyUI 逻辑（comfyui.js）保持不变；这里按 cfg.comfyui.provider 分派：
+ //   native     → 走 comfyui.js（传 cfg.comfyui.baseUrl）
+ //   runninghub → 走 runninghub.js 标准 OpenAPI（用 cfg.comfyui.apiKey / tier）
+ //   xuan       → [XUAN-PATCH] 走 xuan.js，R9700 独立 C++ 引擎（/v1/h3/* 协议）
++//   tela       → [TELA-PATCH] 走 tela.js，R9700 tela-rocm 独立引擎（/v1/tela/* 协议）
+ const isRunningHub = (cfg) => cfg?.comfyui?.provider === 'runninghub';
+ const isXuan = (cfg) => cfg?.comfyui?.provider === 'xuan'; // [XUAN-PATCH]
++const isTela = (cfg) => cfg?.comfyui?.provider === 'tela'; // [TELA-PATCH]
+ 
+ // 提交 + 等待完成，返回 { prompt_id, outputs, entry }（RunningHub 下 prompt_id = taskId）
+ export function generateTask(cfg, workflow, opts) {
+   if (isXuan(cfg)) return xuan.generateXuan(cfg, workflow, opts); // [XUAN-PATCH]
++  if (isTela(cfg)) return tela.generateTela(cfg, workflow, opts); // [TELA-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubGenerate(cfg, workflow, opts);
+   return generate(cfg.comfyui.baseUrl, workflow, { ...opts, apiKey: cfg.comfyui.apiKey });
+ }
+@@ -20,6 +24,7 @@
+ // 上传参考文件，返回「上传后的文件名」：native 返回传入 filename；runninghub 返回平台 fileName
+ export async function uploadTaskInput(cfg, localPath, filename) {
+   if (isXuan(cfg)) return xuan.uploadXuanInput(cfg, localPath, filename); // [XUAN-PATCH]
++  if (isTela(cfg)) return tela.uploadTelaInput(cfg, localPath, filename); // [TELA-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubUpload(cfg, localPath);
+   const uploaded = await uploadToInput(cfg.comfyui.baseUrl, localPath, filename, cfg.comfyui.apiKey);
+   const name = uploaded?.name || filename;
+@@ -30,6 +35,7 @@
+ // 下载产物，返回 Buffer
+ export async function downloadTaskOutput(cfg, out) {
+   if (isXuan(cfg)) return xuan.downloadXuanOutput(cfg, out); // [XUAN-PATCH]
++  if (isTela(cfg)) return tela.downloadTelaOutput(cfg, out); // [TELA-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubDownload(out.fileUrl);
+   return downloadOutput(cfg.comfyui.baseUrl, out, cfg.comfyui.apiKey);
+ }
+@@ -37,6 +43,7 @@
+ // 打断/取消任务：runninghub 需 taskId（无 taskId 时 no-op，由 generateTask 内部 isAborted 兜底）
+ export function interruptTask(cfg, taskId) {
+   if (isXuan(cfg)) return xuan.interruptXuan(cfg); // [XUAN-PATCH]
++  if (isTela(cfg)) return tela.interruptTela(cfg); // [TELA-PATCH]
+   if (isRunningHub(cfg)) return taskId ? rh.runninghubCancel(cfg, taskId) : Promise.resolve();
+   return interrupt(cfg.comfyui.baseUrl, cfg.comfyui.apiKey);
+ }
+@@ -44,6 +51,7 @@
+ // 释放显存：runninghub 云端无需（无 /free 端点）
+ export function freeBackend(cfg) {
+   if (isXuan(cfg)) return xuan.freeXuan(cfg); // [XUAN-PATCH]
++  if (isTela(cfg)) return tela.freeTela(cfg); // [TELA-PATCH]
+   if (isRunningHub(cfg)) return Promise.resolve();
+   return freeComfy(cfg.comfyui.baseUrl, cfg.comfyui.apiKey);
+ }
+@@ -51,6 +59,7 @@
+ // 就绪检查
+ export function checkBackend(cfg) {
+   if (isXuan(cfg)) return xuan.checkXuan(cfg); // [XUAN-PATCH]
++  if (isTela(cfg)) return tela.checkTela(cfg); // [TELA-PATCH]
+   if (isRunningHub(cfg)) return rh.runninghubCheck(cfg);
+   return checkComfyUI(cfg.comfyui.baseUrl, cfg.comfyui.apiKey);
+ }
+--- a/lib/agent/tools.js
++++ b/lib/agent/tools.js
+@@ -122,6 +122,8 @@
+     // [XUAN-PATCH] 把机器池条目里的 xuan 专属配置带进 cfg.xuan，供 xuan.js 读取
+     // （gatewayBase/inputDir/lora/loraStrength）。不写磁盘，只改本任务的内存 cfg。
+     if (m.xuan) cfg.xuan = { ...(cfg.xuan || {}), ...m.xuan };
++    // [TELA-PATCH] 同理把机器池条目里的 tela 专属配置（gatewayBase/checkpoint/textEncoder/...）带进 cfg.tela
++    if (m.tela) cfg.tela = { ...(cfg.tela || {}), ...m.tela };
+     if (m.hardware) cfg.hardware = { ...cfg.hardware, mode: m.hardware };
+     // 每台机器可指定推荐工作流（如 9700 必须用去 SageAttention 的 AMD 版，否则报错）
+     // 必须覆盖所有视频模式槽位：getR2vSpecForResolution 会按 mode 走 reference/i2v/t2v/first_last
+@@ -2295,7 +2297,7 @@
+           for (let attempt = 0; attempt < 3; attempt++) {
+             try { cand = await renderShotCandidate(ctx, prepared, baseIdx + i); break; }
+             catch (e) {
+-              const retryable = /XUAN 引擎重启导致任务丢失|连续 40 秒无法查询|fetch failed|ECONNREFUSED|Connection refused|socket hang up|-> 50[23]/i.test(e && e.message ? e.message : String(e));
++              const retryable = /XUAN 引擎重启导致任务丢失|TELA 服务重启导致任务丢失|连续 40 秒无法查询|fetch failed|ECONNREFUSED|Connection refused|socket hang up|-> 50[23]/i.test(e && e.message ? e.message : String(e));
+               if (!retryable || attempt === 2 || (ctx.isAborted && ctx.isAborted()) || (e && e.interrupted)) throw e;
+               ctx.report({ phase: '分镜视频', detail: '分镜 ' + shot.idx + ' 遇引擎重启，自动重试 ' + (attempt + 1) + '/2' });
+               await new Promise((r) => setTimeout(r, 3000));
+--- a/app/studio/pages/ShotsPage.jsx
++++ b/app/studio/pages/ShotsPage.jsx
+@@ -362,6 +362,7 @@
+     const onAmd = String(machine).startsWith('amd9700');
+     const onAmdSol = machine === 'amd9700-sol';
+     const onXuan = machine === 'amd9700-xuan';
++    const onTela9700 = machine === 'amd9700-tela';
+     const onTela = machine === 'local-tela';
+     const on3080 = machine === 'nvidia3080-tela';
+     setSubmitting(shotId);
+@@ -388,6 +389,7 @@
+         on3080 ? '已提交 3080 渲染（跟随 768P 档 ' + res9700 + '），进度可在「运行日志」查看'
+           : onTela ? '已提交 Tela 渲染（跟随 9700 ' + res9700 + '），进度可在「运行日志」查看'
+             : onXuan ? '已提交 XUAN 全镜渲染（跟随 ' + res9700 + '，耗时随分辨率：768P约8分钟/480P更快），进度可在「运行日志」查看'
++              : onTela9700 ? '已提交 tela-rocm 单镜渲染（跟随 ' + res9700 + '），进度可在「运行日志」查看'
+               : onAmdSol ? '已提交 R9700 全渲正8步（跟随 ' + res9700 + '），进度可在「运行日志」查看'
+                 : onAmd ? '已提交 9700 渲染，进度可在「运行日志」查看'
+                 : (append ? '已提交生成候选' : (render ? '已提交重生成' : '已提交：仅 LLM 改写提示词，不渲染视频')),
+@@ -750,6 +752,7 @@
+       'amd9700-pih3-4step': '9700 小样4步（pi-H3 DWD·768P 约175秒/镜·动作比2步完整·看样/中间确认用）',
+       'amd9700-sol': '9700 正式8步（Sol 稀疏注意力加速·768P 约260秒/镜·动作完整）',
+       'amd9700-xuan': '9700 XUAN 独立引擎（完整8步·225W·pika LoRA 1.0·480P约2.6分钟/768P约8分钟·分辨率跟随「9700 ' + res9700 + '」）',
++      'amd9700-tela': '9700 tela-rocm 独立引擎（完整8步·225W·pika LoRA 1.0 fold·480P约171秒/镜·分辨率跟随「9700 ' + res9700 + '」）',
+       'amd9700-prod2': '9700 正式8步裸跑（无稀疏注意力·约680秒/镜·仅在 Sol 档异常时回退用）',
+     };
+     const modeLine = onAmd
+@@ -759,6 +762,7 @@
+         + (machine === 'amd9700-pih3-4step' ? '\n注意：4步档动作比2步完整（掌掴/扣腕能做完），但正式交付仍用「R9700 全渲正8步」' : '')
+         + (machine === 'amd9700-sol' ? '\n说明：正式8步 + Sol 稀疏注意力，采样仍是完整8步，动作与画质和裸跑一致，只快约2.6倍' : '')
+         + (machine === 'amd9700-xuan' ? '\n说明：XUAN 独立 C++ 引擎（225W / pika LoRA 1.0），速度比 Sol 快约三分之一；但构图与画质可能和项目 ComfyUI 工作流不一致，正式出片建议用「R9700 全渲正8步」；耗时随分辨率（768P约8分钟/480P约2.6分钟）' : '')
++        + (machine === 'amd9700-tela' ? '\n说明：tela-rocm 独立引擎（225W / pika LoRA 1.0 折叠进主模型），构图与 5070Ti 一致、比 Sol 更亮更快（480P 实测约171秒/镜），画面偏亮（亮度约66 vs 5070Ti 58）' : '')
+       : onTela
+         ? '\n当前档位：Tela 加速（约 1.9 倍提速）'
+           + '\n渲染机器：本机 5070Ti · Tela 加速'
+@@ -773,10 +777,10 @@
+       + '旧视频不会被删除，会作为候选保留下来，新视频默认用于导出；可在候选卡里对比、勾选任意一条用于导出。\n'
+       + modeLine + '\n确定继续？';
+     if (!(await toast.confirm(msg, { danger: true, confirmLabel: '开始渲染' }))) return;
+-    setBusy(machine === 'amd9700-xuan' ? '正在提交 XUAN 全镜渲染…' : onAmd ? '正在提交 9700 渲染…' : (on3080 ? '正在提交 3080 TELA 渲染…' : (onTela ? '正在提交 Tela 加速渲染…' : '正在提交全镜渲染…')));
++    setBusy(machine === 'amd9700-xuan' ? '正在提交 XUAN 全镜渲染…' : machine === 'amd9700-tela' ? '正在提交 tela-rocm 全镜渲染…' : onAmd ? '正在提交 9700 渲染…' : (on3080 ? '正在提交 3080 TELA 渲染…' : (onTela ? '正在提交 Tela 加速渲染…' : '正在提交全镜渲染…')));
+     try {
+       await postWithResolution('/api/projects/' + projectId + '/chapters/' + chapter.id + '/regenerate', (onAmd || onTela || on3080) ? { machine } : {}, machine);
+-      toast.success(machine === 'amd9700-xuan' ? '已提交 XUAN 全镜渲染，进度可在「运行日志」查看' : onAmd ? '已提交 9700 渲染，进度可在「运行日志」查看' : (on3080 ? '已提交 3080 TELA 渲染，进度可在「运行日志」查看' : (onTela ? '已提交 Tela 加速渲染，进度可在「运行日志」查看' : '已提交本章全镜渲染，进度可在「运行日志」查看')));
++      toast.success(machine === 'amd9700-xuan' ? '已提交 XUAN 全镜渲染，进度可在「运行日志」查看' : machine === 'amd9700-tela' ? '已提交 tela-rocm 全镜渲染，进度可在「运行日志」查看' : onAmd ? '已提交 9700 渲染，进度可在「运行日志」查看' : (on3080 ? '已提交 3080 TELA 渲染，进度可在「运行日志」查看' : (onTela ? '已提交 Tela 加速渲染，进度可在「运行日志」查看' : '已提交本章全镜渲染，进度可在「运行日志」查看')));
+       onRefresh && onRefresh();
+     } catch (e) {
+       toast.error(e.message);
+@@ -1030,6 +1034,17 @@
+                   <Cpu size={13} /> R9700 XUAN
+                 </Button>
+               ) : null}
++              {canGenerate && features.buttons?.generate !== false ? (
++                <Button
++                  variant="secondary"
++                  size="md"
++                  disabled={!shown.length || !!activeChapterJob}
++                  title={'R9700 tela-rocm 独立引擎（完整8步·225W·pika LoRA 1.0 折叠进主模型）：分辨率跟随「9700 ' + res9700 + '」档（点旁边 768P 按钮切换）。构图与 5070Ti 一致、比 Sol 更亮更快（480P 实测约171秒/镜）'}
++                  onClick={() => renderAllShots('amd9700-tela')}
++                >
++                  <Cpu size={13} /> R9700 tela-rocm
++                </Button>
++              ) : null}
+             </>
+           ) : null
+         }
+@@ -1710,6 +1725,16 @@
+                     >
+                       <Cpu size={12} /> 9700渲染
+                     </CostButton>
++                    {/* 单镜 9700 tela-rocm 渲染：独立引擎（8192 适配层），pika 1.0 折进主模型，分辨率跟随「9700 768P」档；新增一条候选、保留旧版 */}
++                    <CostButton
++                      variant="ghost"
++                      size="sm"
++                      disabled={shotBlocked || submitting === s.id}
++                      title={'用 9700 tela-rocm 独立引擎渲染这一镜：完整8步·225W·pika 1.0 折叠进主模型，构图与 5070Ti 一致、比 Sol 更亮更快（480P 实测约171秒/镜，画面亮度66 vs 5070Ti 58）。分辨率跟随「9700 ' + res9700 + '」档；新增一条候选、保留旧版'}
++                      onClick={() => regen(s.id, true, true, 'amd9700-tela', true)}
++                    >
++                      <Cpu size={12} /> 9700 TELA
++                    </CostButton>
+                     {/* 单镜 3080 渲染：走 3080 TELA（192.168.1.241:8189），分辨率跟随旁边「9700 768P」开关（不跟顶部独立的 3080 档） */}
+                     <CostButton
+                       variant="ghost"
+@@ -1724,7 +1749,7 @@
+                     <Button
+                       variant="ghost"
+                       size="sm"
+-                      title={'9700 / TELA / 3080 渲染分辨率：当前 ' + res9700 + '，点击切到 ' + (res9700 === '768P' ? '480P' : '768P') + '。同时影响「9700渲染」「TELA渲染」「3080渲染」，本机不变、不触发渲染'}
++                      title={'9700 / TELA / 3080 渲染分辨率：当前 ' + res9700 + '，点击切到 ' + (res9700 === '768P' ? '480P' : '768P') + '。同时影响「9700渲染」「9700 TELA」「3080渲染」，本机不变、不触发渲染'}
+                       onClick={switch9700Res}
+                     >
+                       <Maximize2 size={12} /> {res9700}
+--- a/config.json
++++ b/config.json
+@@ -112,6 +112,22 @@
+         "loraStrength": 1.0,
+         "gatewayBase": "http://192.168.1.241:8191"
+       }
++    },
++    {
++      "id": "amd9700-tela",
++      "name": "9700 tela-rocm 全镜（独立引擎·约3分钟）",
++      "provider": "tela",
++      "baseUrl": "http://192.168.1.241:8192",
++      "hardware": "amd",
++      "workflow": "minimax_h3_r2v_sol_amd9700",
++      "tela": {
++        "gatewayBase": "http://192.168.1.241:8192",
++        "inputDir": "/home/si/xuan_bridge/input",
++        "checkpoint": "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
++        "textEncoder": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
++        "lora": "/home/si/comfy-wow/models/loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
++        "loraStrength": 1.0
++      }
+     }
+   ],
+   "llm": {
